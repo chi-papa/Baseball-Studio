@@ -3,6 +3,7 @@
 
   const {
     isObj, FIELD_POSITIONS, POS_LABEL, PERSONALITY_LABEL,
+    CONDITION_ICON, TRAIT_LABEL,
     LABEL, PITCH_LABEL, calcDefenseRating, getFieldersMap, matchup,
   } = window.BMK;
 
@@ -64,14 +65,20 @@
         home: $('pane-home'),
         'def-away': $('pane-def-away'),
         'def-home': $('pane-def-home'),
+        draft: $('pane-draft'),
       };
       for (const btn of tabBtns) {
         btn.onclick = () => {
           const target = btn.dataset.tab;
           for (const b of tabBtns) b.classList.toggle('active', b === btn);
-          for (const [key, el] of Object.entries(panes)) el.classList.toggle('active', key === target);
+          for (const [key, el] of Object.entries(panes)) {
+            if (el) el.classList.toggle('active', key === target);
+          }
         };
       }
+
+      const fmtCond = (c) => CONDITION_ICON[c ?? 0] || 'ー';
+      const fmtTraits = (arr) => (arr && arr.length) ? arr.map((t) => TRAIT_LABEL[t] || t).join('・') : '-';
 
       const setLamps = (els, count) => {
         for (let i = 0; i < els.length; i++) els[i].classList.toggle('on', i < count);
@@ -116,6 +123,7 @@
       const fmtIp = (outs) => `${Math.floor(outs / 3)}.${outs % 3}`;
 
       const buildTable = (tbl, headers, rows) => {
+        if (!tbl) return;
         tbl.replaceChildren();
         const thead = document.createElement('thead');
         const hr = document.createElement('tr');
@@ -153,42 +161,73 @@
         const st = k.get('stats');
         $('tabLblAway').textContent = `${ro.teams.away.name} 成績`;
         $('tabLblHome').textContent = `${ro.teams.home.name} 成績`;
-        $('tabDefAway').textContent = `${ro.teams.away.name} 守備`;
-        $('tabDefHome').textContent = `${ro.teams.home.name} 守備`;
+        $('tabDefAway').textContent = `${ro.teams.away.name} 名鑑`;
+        $('tabDefHome').textContent = `${ro.teams.home.name} 名鑑`;
 
         for (const [team, batId, pitId, defId] of [
           ['away', 'batAway', 'pitAway', 'defTblAway'],
           ['home', 'batHome', 'pitHome', 'defTblHome'],
         ]) {
-          const batRows = ro.teams[team].lineup.map((pid) => {
+          const tm = ro.teams[team];
+          const batRows = tm.lineup.map((pid) => {
             const p = ro.players[pid];
             const d = st.batters[pid] || { pa: 0, ab: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 };
-            return [{ pos: p.pos, name: p.name }, d.pa, d.ab, d.h, d.hr, d.rbi, d.bb, d.so, fmtAvg(d.h, d.ab)];
+            return [{ pos: p.pos, name: `${p.name} ${fmtCond(p.condition)}` }, d.pa, d.ab, d.h, d.hr, d.rbi, d.bb, d.so, fmtAvg(d.h, d.ab)];
           });
-          buildTable($(batId), ['選手', '打席', '打数', '安打', '本', '打点', '四球', '三振', '打率'], batRows);
+          buildTable($(batId), ['選手/調子', '打席', '打数', '安打', '本', '打点', '四球', '三振', '打率'], batRows);
 
-          const pitIds = st.pitcherOrder[team].length ? st.pitcherOrder[team] : [ro.teams[team].pitcher];
+          const pitIds = st.pitcherOrder[team].length ? st.pitcherOrder[team] : [tm.pitcher];
           const pitRows = pitIds.map((pid) => {
             const p = ro.players[pid];
             const d = st.pitchers[pid] || { outs: 0, pitches: 0, h: 0, bb: 0, so: 0, r: 0 };
-            return [{ pos: 'P', name: p.name }, fmtIp(d.outs), d.pitches, d.h, d.so, d.bb, d.r];
+            return [{ pos: 'P', name: `${p.name} ${fmtCond(p.condition)}` }, fmtIp(d.outs), d.pitches, d.h, d.so, d.bb, d.r];
           });
-          buildTable($(pitId), ['投手', '回', '球数', '被安', '奪三', '与四', '失点'], pitRows);
+          buildTable($(pitId), ['投手/調子', '回', '球数', '被安', '奪三', '与四', '失点'], pitRows);
 
-          const allRosterIds = [ro.teams[team].pitcher, ...ro.teams[team].lineup];
-          const defRows = allRosterIds.map((pid) => {
+          // 全30名名鑑（スタメン＋控え＋ローテ＋ブルペン）
+          const seen = new Set();
+          const allIds = [...tm.lineup, ...tm.bench, ...tm.rotation, ...tm.bullpen].filter((id) => {
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          });
+          const defRows = allIds.map((pid) => {
             const p = ro.players[pid];
-            const totalDef = calcDefenseRating(p, p.pos);
+            const mainStat = p.role === 'pitcher'
+              ? `威${p.stats.stuff}/制${p.stats.control}`
+              : `ミ${p.stats.contact}/パ${p.stats.power}`;
             return [
               { pos: p.pos, name: `${p.name}(${p.age})` },
-              p.stats.fielding,
-              p.stats.arm,
-              p.stats.speed,
-              totalDef,
-              PERSONALITY_LABEL[p.personality],
+              `${p.rank || 'B'}/${p.roleDetail}`,
+              fmtCond(p.condition),
+              mainStat,
+              `守${calcDefenseRating(p, p.pos)}/走${p.stats.speed}`,
+              fmtTraits(p.traits),
             ];
           });
-          buildTable($(defId), ['守備位置 / 選手', '守備', '肩力', '走力', '総合守備', '性格'], defRows);
+          buildTable($(defId), ['位置/選手', '格/枠', '調子', '主要能力', '守備/走力', '特殊能力'], defRows);
+        }
+
+        // ドラフト候補プール（初回のみ上位50名を描画）
+        const draftTbl = $('draftTbl');
+        const pool = window.BMK.DRAFT_POOL || [];
+        if (draftTbl && !draftTbl.childNodes.length && pool.length) {
+          const rankOrder = { S: 0, A: 1, B: 2, C: 3, D: 4 };
+          const sorted = pool.slice().sort((a, b) => (rankOrder[a.rank] ?? 9) - (rankOrder[b.rank] ?? 9)).slice(0, 50);
+          const rows = sorted.map((p) => {
+            const mainStat = p.role === 'pitcher'
+              ? `威${p.stats.stuff}/制${p.stats.control}/ス${p.stats.stamina}`
+              : `ミ${p.stats.contact}/パ${p.stats.power}/走${p.stats.speed}`;
+            return [
+              { pos: p.pos, name: `${p.name}(${p.age})` },
+              p.rank,
+              p.role === 'pitcher' ? '投手' : '野手',
+              mainStat,
+              fmtTraits(p.traits),
+              p.bio || '-',
+            ];
+          });
+          buildTable(draftTbl, ['位置/候補名', '格', '区分', '主要能力', '特殊能力', '寸評'], rows);
         }
       };
 
@@ -268,7 +307,7 @@
             defColor,
             pos === 'P' ? 'pitcher' : 'fielder',
             `${POS_LABEL[pos]} ${p.name}`,
-            `守${totalDef} 肩${p.stats.arm}`
+            `守${totalDef} ${fmtCond(p.condition)}`
           );
           fieldersLayer.appendChild(node);
         }
@@ -301,7 +340,7 @@
             offColor,
             'batter',
             m.batter.name,
-            `走${m.batter.stats.speed}`,
+            `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
             swingPose ? 'swing' : 'idle'
           );
           batterLayer.appendChild(bNode);
@@ -405,12 +444,12 @@
         const m = matchup(k);
         const pn = k.get('stats').pitches[m.pitcher.id] || 0;
 
-        $('curPitcher').textContent = `${m.pitcher.name}（${pn}球）`;
-        $('curPitcherMeta').textContent = `${m.pitcher.age}歳 / ${PERSONALITY_LABEL[m.pitcher.personality]} / 球威${m.pitcher.stats.stuff} 制球${m.pitcher.stats.control} 守${calcDefenseRating(m.pitcher, 'P')}`;
+        $('curPitcher').textContent = `${m.pitcher.name} [${m.pitcher.rank || 'B'}] ${fmtCond(m.pitcher.condition)}（${pn}球）`;
+        $('curPitcherMeta').textContent = `${m.pitcher.age}歳 / 球威${m.pitcher.stats.stuff} 制球${m.pitcher.stats.control} / 特能:${fmtTraits(m.pitcher.traits)}`;
         k.assets.renderActor($('pitcherSprite'), m.pitcher, ro.teams[def].color);
 
-        $('curBatter').textContent = `${m.batter.name} [${POS_LABEL[m.batter.pos]}]`;
-        $('curBatterMeta').textContent = `${m.batter.age}歳 / ${PERSONALITY_LABEL[m.batter.personality]} / ミート${m.batter.stats.contact} パワー${m.batter.stats.power} 走${m.batter.stats.speed} 守${calcDefenseRating(m.batter, m.batter.pos)}`;
+        $('curBatter').textContent = `${m.batter.name} [${POS_LABEL[m.batter.pos]}/${m.batter.rank || 'B'}] ${fmtCond(m.batter.condition)}`;
+        $('curBatterMeta').textContent = `${m.batter.age}歳 / ミ${m.batter.stats.contact} パ${m.batter.stats.power} 走${m.batter.stats.speed} / 特能:${fmtTraits(m.batter.traits)}`;
         k.assets.renderActor($('batterSprite'), m.batter, ro.teams[off].color);
 
         $('speechSpeaker').textContent = k.dialogue.last.speaker;
@@ -425,20 +464,12 @@
 
       k.on('PITCH_RESULT', ({ kind }) => {
         lastPlay = { text: PITCH_LABEL[kind] || kind, style: '' };
-        if (kind !== 'IN_PLAY') {
-          pendingAnim = { tx: null, ty: null };
-        }
+        if (kind !== 'IN_PLAY') pendingAnim = { tx: null, ty: null };
       });
 
       k.on('BATTED', (ev) => {
         const isOut = ev.result === 'groundout' || ev.result === 'flyout' || ev.result === 'doubleplay' || ev.result === 'sacfly';
-        pendingAnim = {
-          tx: ev.tx,
-          ty: ev.ty,
-          trajectory: ev.trajectory,
-          zone: ev.zone,
-          isOut,
-        };
+        pendingAnim = { tx: ev.tx, ty: ev.ty, trajectory: ev.trajectory, zone: ev.zone, isOut };
       });
 
       k.on('AT_BAT_END', ({ batter, result, zone }) => {
@@ -449,6 +480,17 @@
 
       k.on('PITCHER_CHANGED', ({ out, in: inName }) => {
         lastPlay = { text: `投手交代：${out} → ${inName}`, style: '' };
+      });
+
+      k.on('BATTER_CHANGED', ({ out, in: inName }) => {
+        lastPlay = { text: `代打起用：${out} → ${inName}`, style: 'hit' };
+      });
+
+      k.on('GROWTH_APPLIED', ({ changes }) => {
+        const outEl = $('out');
+        if (outEl && changes && changes.length) {
+          outEl.textContent = `【試合後の成長・変化】\n${changes.join('\n')}`;
+        }
       });
 
       k.on('GAME_END', ({ winner, score }) => {
