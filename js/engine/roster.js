@@ -11,6 +11,14 @@
     init(k) {
       const rate = () => Math.round(35 + k.rng() * 40);
       const pickFrom = (arr) => arr[Math.floor(k.rng() * arr.length)];
+      const rollCondition = () => {
+        const r = k.rng();
+        if (r < 0.12) return -2;
+        if (r < 0.30) return -1;
+        if (r < 0.70) return 0;
+        if (r < 0.88) return 1;
+        return 2;
+      };
 
       const players = Object.create(null);
       let seq = 1;
@@ -24,8 +32,15 @@
           id,
           name,
           role,
+          roleDetail: overrides.roleDetail || (role === 'pitcher' ? 'SP' : 'starter'),
           pos,
+          subPos: Array.isArray(overrides.subPos) ? [...overrides.subPos] : [],
+          throws: overrides.throws || 'R',
+          bats: overrides.bats || 'R',
           age: overrides.age ?? Math.round(20 + k.rng() * 12),
+          rank: overrides.rank || 'B',
+          condition: overrides.condition ?? rollCondition(),
+          bio: overrides.bio || '',
           visual: {
             spriteId: overrides.spriteId || (role === 'pitcher' ? 'pitcher_default' : 'batter_default'),
             teamColor: teamId || 'fa',
@@ -55,58 +70,59 @@
       };
 
       const buildTeamFromSpec = (slotId, fallbackLabel, fallbackPrefix, fallbackColor, spec) => {
-        if (spec && Array.isArray(spec.members) && spec.members.length === 13) {
-          const lineup = spec.members.slice(0, 9).map((m) =>
-            createPlayer('batter', m.name, slotId, {
-              pos: m.pos,
-              age: m.age,
-              personality: m.personality,
-              growthType: m.growthType,
-              stats: m.stats,
-              dialogueOverrides: m.dialogueOverrides,
-            })
-          );
-          const sp = spec.members[9];
-          const pitcher = createPlayer('pitcher', sp.name, slotId, {
-            pos: 'P',
-            age: sp.age,
-            personality: sp.personality,
-            growthType: sp.growthType,
-            stats: sp.stats,
-            dialogueOverrides: sp.dialogueOverrides,
+        if (spec && Array.isArray(spec.members) && (spec.members.length === 13 || spec.members.length === 30)) {
+          const is30 = spec.members.length === 30;
+          const batters = spec.members.slice(0, is30 ? 17 : 9);
+          const pitchers = spec.members.slice(is30 ? 17 : 9);
+
+          const toId = (m) => createPlayer(m.role, m.name, slotId, {
+            roleDetail: m.roleDetail,
+            pos: m.pos,
+            subPos: m.subPos,
+            throws: m.throws,
+            bats: m.bats,
+            age: m.age,
+            rank: m.rank,
+            bio: m.bio,
+            personality: m.personality,
+            growthType: m.growthType,
+            traits: m.traits,
+            stats: m.stats,
+            dialogueOverrides: m.dialogueOverrides,
           });
-          const bullpen = spec.members.slice(10, 13).map((rp) =>
-            createPlayer('pitcher', rp.name, slotId, {
-              pos: 'P',
-              age: rp.age,
-              personality: rp.personality,
-              growthType: rp.growthType,
-              stats: rp.stats,
-              dialogueOverrides: rp.dialogueOverrides,
-            })
-          );
+
+          const lineup = batters.slice(0, 9).map(toId);
+          const bench = batters.slice(9).map(toId);
+          const spList = is30 ? pitchers.slice(0, 5).map(toId) : [toId(pitchers[0])];
+          const bpList = is30 ? pitchers.slice(5).map(toId) : pitchers.slice(1).map(toId);
+
           return {
             id: slotId,
             name: spec.name || fallbackLabel,
             color: spec.color || fallbackColor,
             budget: 30000,
             lineup,
-            pitcher,
-            bullpen,
+            bench,
+            rotation: spList,
+            pitcher: spList[0],
+            bullpen: bpList,
           };
         }
 
+        const spId = createPlayer('pitcher', `${fallbackPrefix}先発`, slotId, { pos: 'P', roleDetail: 'SP' });
         return {
           id: slotId,
           name: fallbackLabel,
           color: fallbackColor,
           budget: 30000,
           lineup: LINEUP_POSITIONS.map((pos, i) =>
-            createPlayer('batter', `${fallbackPrefix}${i + 1}番`, slotId, { pos })
+            createPlayer('batter', `${fallbackPrefix}${i + 1}番`, slotId, { pos, roleDetail: 'starter' })
           ),
-          pitcher: createPlayer('pitcher', `${fallbackPrefix}先発`, slotId, { pos: 'P' }),
+          bench: [],
+          rotation: [spId],
+          pitcher: spId,
           bullpen: Array.from({ length: 3 }, (_, i) =>
-            createPlayer('pitcher', `${fallbackPrefix}救援${i + 1}`, slotId, { pos: 'P' })
+            createPlayer('pitcher', `${fallbackPrefix}救援${i + 1}`, slotId, { pos: 'P', roleDetail: 'RP' })
           ),
         };
       };
@@ -122,6 +138,7 @@
         (p.role === 'batter' || p.role === 'pitcher') &&
         validPos.has(p.pos) &&
         isIntIn(p.age, 15, 60) &&
+        isIntIn(p.condition ?? 0, -2, 2) &&
         isObj(p.visual) && typeof p.visual.spriteId === 'string' &&
         isObj(p.stats) &&
         isFiniteNumIn(p.stats.fielding, 0, 100) &&
@@ -134,6 +151,8 @@
       const validTeam = (t) =>
         isObj(t) && typeof t.id === 'string' && typeof t.name === 'string' &&
         Array.isArray(t.lineup) && t.lineup.length === 9 && t.lineup.every((id) => typeof id === 'string') &&
+        Array.isArray(t.bench) && t.bench.length <= 20 && t.bench.every((id) => typeof id === 'string') &&
+        Array.isArray(t.rotation) && t.rotation.length <= 10 && t.rotation.every((id) => typeof id === 'string') &&
         typeof t.pitcher === 'string' &&
         Array.isArray(t.bullpen) && t.bullpen.length <= 20 && t.bullpen.every((id) => typeof id === 'string');
 
@@ -175,13 +194,19 @@
         },
       };
 
-      k.on('SUBSTITUTE_PITCHER', ({ team: t }) => {
+      k.on('SUBSTITUTE_PITCHER', ({ team: t, pitcherId }) => {
         const r = k.get('rules');
         if (r && r.over) return;
         const tm = ro.teams[t];
         if (!tm || !tm.bullpen.length) return;
         const oldId = tm.pitcher;
-        const nextId = tm.bullpen.shift();
+        let nextId = null;
+        if (pitcherId && tm.bullpen.includes(pitcherId)) {
+          tm.bullpen.splice(tm.bullpen.indexOf(pitcherId), 1);
+          nextId = pitcherId;
+        } else {
+          nextId = tm.bullpen.shift();
+        }
         tm.pitcher = nextId;
         k.emit('PITCHER_CHANGED', {
           team: t,
@@ -189,6 +214,27 @@
           out: ro.players[oldId].name,
           inId: nextId,
           in: ro.players[nextId].name,
+        });
+      });
+
+      k.on('PINCH_HIT', ({ team: t, slotIdx, benchId }) => {
+        const r = k.get('rules');
+        if (r && r.over) return;
+        const tm = ro.teams[t];
+        if (!tm || !isIntIn(slotIdx, 0, 8) || !tm.bench.includes(benchId)) return;
+        const outId = tm.lineup[slotIdx];
+        const outPos = ro.players[outId].pos;
+        tm.bench.splice(tm.bench.indexOf(benchId), 1);
+        tm.lineup[slotIdx] = benchId;
+        ro.players[benchId].pos = outPos;
+        ro.players[benchId].roleDetail = 'starter';
+        k.emit('BATTER_CHANGED', {
+          team: t,
+          slotIdx,
+          outId,
+          out: ro.players[outId].name,
+          inId: benchId,
+          in: ro.players[benchId].name,
         });
       });
     },
