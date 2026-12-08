@@ -1,22 +1,19 @@
-window.onerror = (msg, src, line) => {
-  const el = document.getElementById('out');
-  if (el) el.textContent += `[ERROR] ${msg}\n場所: ${src}:${line}\n`;
-};
-
-
 (() => {
   'use strict';
 
   const {
-    createKernel, PRESET_TEAMS, safeClone, validateTeamMembersArray,
+    createKernel, initLeagueData, safeClone, validateTeamMembersArray,
     roster, rules, stats, resolver, manager, sim,
-    log, save, assets, dialogue, ui, tests,
+    log, save, assets, dialogue, growth, ui, tests,
   } = window.BMK;
+
+  // 全350名をシャッフル＆6球団(180名)＋ドラフト(170名)に構築
+  if (typeof initLeagueData === 'function') initLeagueData();
 
   function build(seed, withUi, withLog = true, options = {}) {
     const k = createKernel(seed);
     k._buildOptions = options;
-    [roster, rules, stats, resolver, manager, sim].forEach((p) => k.use(p));
+    [roster, rules, stats, resolver, manager, sim, growth].forEach((p) => k.use(p));
     if (withLog) k.use(log).use(save);
     if (withUi) k.use(assets).use(dialogue).use(ui);
     k.boot();
@@ -31,9 +28,10 @@ window.onerror = (msg, src, line) => {
     let customSeq = 1;
 
     const populateTeamSelects = () => {
+      const PRESET_TEAMS = window.BMK.PRESET_TEAMS || {};
       const selA = $('selAway'), selH = $('selHome');
       const prevA = selA.value || 'royal';
-      const prevH = selH.value || 'power';
+      const prevH = selH.value || 'meteor';
       selA.replaceChildren(); selH.replaceChildren();
 
       const entries = [
@@ -50,13 +48,14 @@ window.onerror = (msg, src, line) => {
         selH.appendChild(o2);
       }
       selA.value = PRESET_TEAMS[prevA] || prevA === 'random' ? prevA : 'royal';
-      selH.value = PRESET_TEAMS[prevH] || prevH === 'random' ? prevH : 'power';
+      selH.value = PRESET_TEAMS[prevH] || prevH === 'random' ? prevH : 'meteor';
     };
 
     const seed = () => parseInt($('seed').value, 10) || 1;
     const stop = () => { clearInterval(timer); timer = null; $('bAuto').textContent = '自動再生'; };
     const fresh = () => {
       stop();
+      const PRESET_TEAMS = window.BMK.PRESET_TEAMS || {};
       const awayKey = $('selAway').value;
       const homeKey = $('selHome').value;
       k = build(seed(), true, true, {
@@ -96,11 +95,11 @@ window.onerror = (msg, src, line) => {
         const tName = ($('customTeamName').value || '').trim() || `カスタム球団${customSeq}`;
         const tColor = $('customTeamColor').value || '#0d9488';
         const key = `custom_${customSeq++}`;
-        PRESET_TEAMS[key] = { name: tName, color: tColor, members: parsed };
+        window.BMK.PRESET_TEAMS[key] = { name: tName, color: tColor, members: parsed };
         populateTeamSelects();
         $('selHome').value = key;
         fresh();
-        $('out').textContent = `OK：「${tName}」（13名）を登録し、ホームチームに設定しました`;
+        $('out').textContent = `OK：「${tName}」（${parsed.length}名）を登録し、ホームチームに設定しました`;
       } catch (e) {
         $('out').textContent = `チーム登録エラー: ${e.message}`;
       }
@@ -121,10 +120,13 @@ window.onerror = (msg, src, line) => {
       }
     };
 
-    const getMatchupOpts = () => ({
-      awaySpec: PRESET_TEAMS[$('selAway').value] || null,
-      homeSpec: PRESET_TEAMS[$('selHome').value] || null,
-    });
+    const getMatchupOpts = () => {
+      const PRESET_TEAMS = window.BMK.PRESET_TEAMS || {};
+      return {
+        awaySpec: PRESET_TEAMS[$('selAway').value] || null,
+        homeSpec: PRESET_TEAMS[$('selHome').value] || null,
+      };
+    };
 
     $('bBulk').onclick = () => { $('out').textContent = tests.runBulk(100, seed(), getMatchupOpts()); };
     $('bBulk1000').onclick = () => { $('out').textContent = tests.runBulk(1000, seed(), getMatchupOpts()); };
