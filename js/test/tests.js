@@ -2,7 +2,7 @@
   'use strict';
 
   const {
-    safeClone, PRESET_TEAMS, FIELD_POSITIONS,
+    safeClone, FIELD_POSITIONS,
     calcDefenseRating, getFieldersMap,
   } = window.BMK;
 
@@ -103,6 +103,7 @@
 
     runScenarios() {
       const build = window.BMK.build;
+      const PRESET_TEAMS = window.BMK.PRESET_TEAMS;
       const res = [];
       const run = (name, fn) => {
         try {
@@ -233,12 +234,15 @@
         return defScore === Math.round(90 * 0.45 + 80 * 0.25 + 85 * 0.30);
       });
 
-      run('12. プリセット球団の構築整合性', () => {
-        const g = build(1, false, false, { awaySpec: PRESET_TEAMS.speed, homeSpec: PRESET_TEAMS.galaxy });
+      run('12. 新6球団(30名)＋ドラフト170名の整合性', () => {
+        const g = build(1, false, false, { awaySpec: PRESET_TEAMS.gale, homeSpec: PRESET_TEAMS.astral });
         const ro = g.get('roster');
         const fMap = getFieldersMap(g, 'home');
-        return ro.teams.away.name === '俊足堅守疾風団' &&
-               ro.teams.home.name === '銀河コズミックス' &&
+        return ro.teams.away.name === 'ゲイル・ファルコンズ' &&
+               ro.teams.home.name === 'アストラル・コメッツ' &&
+               ro.teams.away.bench.length === 8 &&
+               ro.teams.away.rotation.length === 5 &&
+               (window.BMK.DRAFT_POOL || []).length === 170 &&
                FIELD_POSITIONS.every((pos) => Boolean(fMap[pos]));
       });
 
