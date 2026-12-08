@@ -1,240 +1,198 @@
 (() => {
   'use strict';
 
-  const TEAM_DEFS = [
-    { key: 'royal',    name: 'ロイヤル・クラウンズ',   color: '#1d4ed8', style: 'balanced' },
-    { key: 'gale',     name: 'ゲイル・ファルコンズ',   color: '#059669', style: 'speed'    },
-    { key: 'meteor',   name: 'メテオ・キャノンズ',     color: '#dc2626', style: 'power'    },
-    { key: 'master',   name: 'マスター・グリフィンズ', color: '#7c3aed', style: 'craft'    },
-    { key: 'blaze',    name: 'ブレイズ・サムライズ',   color: '#b45309', style: 'clutch'   },
-    { key: 'astral',   name: 'アストラル・コメッツ',   color: '#4f46e5', style: 'youth'    },
-  ];
-
-  // 固定シード乱数（シャッフル＆能力再配分の再現性を保証）
-  function makeRng(seed) {
-    let s = seed >>> 0;
-    return () => {
-      s |= 0; s = (s + 0x6D2B79F5) | 0;
-      let t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  const clamp = (v, min = 15, max = 99) => Math.max(min, Math.min(max, Math.round(v)));
-
-  function shuffle(arr, rng) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
-
-  // コンパクト配列 [name, role, roleDetail, pos, subPos, throws, bats, age, personality, growthType, bio, traits, d1, d2, d3, d4] を復元
-  function unpackPlayer(row) {
-    const [name, role, roleDetail, pos, subPos, thr, bats, age, personality, growthType, bio, rawTraits, d1, d2, d3, d4] = row;
-    const dialogueOverrides = role === 'batter'
-      ? {
-          homer: d1 ? [d1] : [],
-          hit: d2 ? [d2] : [],
-          strikeout: d3 ? [d3] : [],
-          ...(d4 ? { PINCH_HIT: [d4] } : {}),
-        }
-      : {
-          HALF_START: d1 ? [d1] : [],
-          PITCHER_CHANGED: d2 ? [d2] : [],
-        };
-
-    return {
-      name,
-      role,
-      roleDetail: (name === 'しにがみ') ? 'CP' : roleDetail,
-      pos,
-      subPos: Array.isArray(subPos) ? subPos : [],
-      throws: thr,
-      bats,
-      age,
-      personality,
-      growthType,
-      bio,
-      _rawTraits: Array.isArray(rawTraits) ? rawTraits : [],
-      traits: [],
-      stats: {},
-      dialogueOverrides,
-    };
-  }
-
-  // ピンキリ能力生成（S/A/B/C/Dの5段階＋一芸特化＋チームカラー補正）
-  function assignPinKiriStats(p, tier, teamStyle, rng) {
-    const rand = (min, max) => min + rng() * (max - min);
-    const tierRange = {
-      S: [80, 96],
-      A: [68, 84],
-      B: [52, 70],
-      C: [38, 56],
-      D: [24, 44],
-    }[tier];
-
-    const base = () => rand(tierRange[0], tierRange[1]);
-
-    if (p.role === 'batter') {
-      let contact = base();
-      let power = base();
-      let eye = base();
-      let fielding = base();
-      let arm = base();
-      let speed = base();
-
-      // 役割・一芸のメリハリを強くつける
-      const archetype = rng();
-      if (p.pos === 'C') {
-        fielding += rand(8, 18); arm += rand(10, 20); speed -= rand(15, 28);
-      } else if (p.pos === 'SS' || p.pos === '2B') {
-        fielding += rand(8, 18); speed += rand(6, 16); power -= rand(8, 18);
-      } else if (p.pos === '1B' || p.pos === 'DH') {
-        power += rand(12, 24); speed -= rand(10, 22); fielding -= rand(8, 18);
-      } else if (p.pos === 'CF') {
-        speed += rand(10, 22); fielding += rand(6, 14);
-      }
-
-      // B/Cランクの控えや一部選手に極端な「一芸特化（ピンキリ）」を付与
-      if ((tier === 'B' || tier === 'C') && archetype < 0.35) {
-        const spec = Math.floor(rng() * 4);
-        if (spec === 0) { power = rand(86, 98); contact = rand(24, 40); eye = rand(22, 38); } // ロマン砲・扇風機
-        else if (spec === 1) { speed = rand(90, 99); contact = rand(26, 44); power = rand(18, 30); } // 代走スペシャリスト
-        else if (spec === 2) { fielding = rand(88, 97); arm = rand(80, 94); contact = rand(30, 46); power = rand(22, 36); } // 守備職人
-        else { contact = rand(84, 94); eye = rand(84, 96); power = rand(26, 40); speed = rand(20, 36); } // いぶし銀・代打の神様
-      }
-
-      // チームカラー微補正
-      if (teamStyle === 'speed') { speed += 6; fielding += 4; power -= 4; }
-      else if (teamStyle === 'power') { power += 8; contact -= 3; speed -= 4; }
-      else if (teamStyle === 'craft') { contact += 5; eye += 7; power -= 3; }
-      else if (teamStyle === 'youth') { p.age = clamp(p.age - 5, 18, 25); p.growthType = 'late'; }
-
-      p.stats = {
-        contact: clamp(contact),
-        power: clamp(power),
-        eye: clamp(eye),
-        fielding: clamp(fielding),
-        arm: clamp(arm),
-        speed: clamp(speed),
-      };
-    } else {
-      let control = base();
-      let stuff = base();
-      let stamina = p.roleDetail === 'SP' ? rand(66, 96) : rand(24, 54);
-      let fielding = rand(42, 74);
-      let arm = rand(52, 88);
-      let speed = rand(28, 58);
-
-      // 役割・一芸のメリハリ
-      if (p.roleDetail === 'CP' || p.roleDetail === 'SU') {
-        stuff += rand(8, 18); stamina = rand(26, 44);
-      }
-      if ((tier === 'B' || tier === 'C') && rng() < 0.35) {
-        const spec = Math.floor(rng() * 3);
-        if (spec === 0) { stuff = rand(88, 97); control = rand(20, 36); } // 剛速球・ノーコン
-        else if (spec === 1) { control = rand(88, 97); stuff = rand(40, 56); } // 精密機械・軟投派
-        else { stamina = rand(90, 99); stuff = rand(52, 68); } // タフネス完投型
-      }
-
-      if (teamStyle === 'power') { stuff += 6; control -= 4; }
-      else if (teamStyle === 'craft') { control += 7; stuff -= 3; }
-      else if (teamStyle === 'youth') { p.age = clamp(p.age - 4, 18, 25); p.growthType = 'late'; }
-
-      p.stats = {
-        control: clamp(control),
-        stuff: clamp(stuff),
-        stamina: clamp(stamina),
-        fielding: clamp(fielding),
-        arm: clamp(arm),
-        speed: clamp(speed),
-      };
-    }
-
-    // 特殊能力の厳選（全体の約25〜30%のみ付与）
-    const traitChance = tier === 'S' ? 0.90 : tier === 'A' ? 0.45 : tier === 'B' ? 0.22 : tier === 'C' ? 0.12 : 0.05;
-    if (p._rawTraits.length && rng() < traitChance) {
-      const maxTraits = tier === 'S' ? 2 : 1;
-      p.traits = p._rawTraits.slice(0, maxTraits);
-    } else {
-      p.traits = [];
-    }
-    delete p._rawTraits;
-    p.rank = tier;
-  }
-
-  function buildLeagueData() {
-    const rawAll = [
-      ...(window.BMK._RAW_PLAYERS_1 || []),
-      ...(window.BMK._RAW_PLAYERS_2 || []),
-    ];
-    if (!rawAll.length) return { teams: {}, draftPool: [] };
-
-    const rng = makeRng(20261208);
-    const all = rawAll.map(unpackPlayer);
-    const batters = shuffle(all.filter((p) => p.role === 'batter'), rng);
-    const pitchers = shuffle(all.filter((p) => p.role === 'pitcher'), rng);
-
-    const STARTER_POS = ['CF', 'SS', '2B', '1B', 'DH', '3B', 'LF', 'RF', 'C'];
-    const teams = {};
-
-    // 各球団のランク配分（30名：S2, A6, B10, C8, D4 でピンキリ化）
-    const batterTiers = ['S', 'A', 'A', 'A', 'B', 'B', 'B', 'B', 'B', 'B', 'C', 'C', 'C', 'C', 'C', 'D', 'D'];
-    const pitcherTiers = ['S', 'A', 'A', 'A', 'B', 'B', 'B', 'B', 'C', 'C', 'C', 'D', 'D'];
-
-    for (const def of TEAM_DEFS) {
-      const tBatters = batters.splice(0, 17);
-      const tPitchers = pitchers.splice(0, 13);
-
-      // スタメン9名（ポジション重複なし）＋控え8名
-      tBatters.forEach((p, idx) => {
-        if (idx < 9) {
-          p.roleDetail = 'starter';
-          p.pos = STARTER_POS[idx];
-        } else {
-          p.roleDetail = 'bench';
-        }
-        assignPinKiriStats(p, batterTiers[idx], def.style, rng);
-      });
-
-      // 先発5名＋中継ぎ5名＋セットアッパー2名＋抑え1名
-      tPitchers.forEach((p, idx) => {
-        p.pos = 'P';
-        if (idx < 5) p.roleDetail = 'SP';
-        else if (idx < 10) p.roleDetail = 'RP';
-        else if (idx < 12) p.roleDetail = 'SU';
-        else p.roleDetail = 'CP';
-        assignPinKiriStats(p, pitcherTiers[idx], def.style, rng);
-      });
-
-      teams[def.key] = {
-        name: def.name,
-        color: def.color,
-        style: def.style,
-        members: [...tBatters, ...tPitchers],
-      };
-    }
-
-    // 残り170名（野手95＋投手75）をドラフト用プールへ（若手中心＋即戦力・原石のピンキリ）
-    const draftPool = [...batters, ...pitchers].map((p) => {
-      const r = rng();
-      const tier = r < 0.05 ? 'S' : r < 0.18 ? 'A' : r < 0.48 ? 'B' : r < 0.80 ? 'C' : 'D';
-      p.age = clamp(18 + Math.floor(rng() * 6), 18, 24);
-      assignPinKiriStats(p, tier, 'balanced', rng);
-      return p;
-    });
-
-    return { teams, draftPool };
-  }
-
   window.BMK = window.BMK || {};
-  window.BMK.initLeagueData = function initLeagueData() {
-    const { teams, draftPool } = buildLeagueData();
-    window.BMK.PRESET_TEAMS = teams;
-    window.BMK.DRAFT_POOL = draftPool;
-  };
+  window.BMK._RAW_PLAYERS_1 = [
+    // 1. おでん系 (30)
+    ["たまご","batter","starter","CF",[],"R","L",24,"cheerful","early","黄身より足が速い切り込み隊長",["speedster"],"つるんと入った！","ゆでたてだぜ！","まだ半熟なだけ！"],
+    ["はんぺん","batter","starter","SS",["2B"],"R","S",26,"cool","normal","ふわり守る白い名手",["gold_glove"],"ふわっと越えた","やわらかくいきます","沈みましたね"],
+    ["ちくわ","batter","starter","2B",[],"R","L",28,"crafty","normal","穴を見つける安打製造機",["contact_hitter"],"穴だらけでしたよ","ほら、穴が空いてた","見えてたのにな"],
+    ["だいこん","batter","starter","1B",[],"R","R",31,"stoic","normal","味が染みた不動の四番",["slugger","clutch"],"……染みただろう","……じっくりだ","……煮込みが足りん"],
+    ["がんも","batter","starter","DH",[],"R","R",29,"hotblooded","normal","中身スカスカでも飛ばす豪腕",["slugger","free_swinger"],"ドカンと揚げたぜ！","ガツンと当たった！","ぶんぶん揚げ！"],
+    ["すじ","batter","starter","3B",["1B"],"R","R",33,"hotblooded","late","噛むほど味が出る勝負強い男",["clutch"],"噛みしめろ！","ここ一番だ！","まだ煮える！"],
+    ["こんにゃく","batter","starter","LF",[],"R","L",27,"cheerful","normal","ぷるぷるムラのある気分屋",["streaky"],"ぷるんと飛んだ！","今日は絶好調！","ありゃ、ぷるぷる〜"],
+    ["ひろうす","batter","starter","RF",["CF"],"L","L",25,"cool","early","外野から刺す左のレーザー",["cannon_arm"],"中まで熱いですよ","狙い通りです","ふくらみ不足か"],
+    ["とうふ","batter","starter","C",[],"R","R",35,"stoic","late","崩れない壁。ただし鈍足",["gold_glove","sluggish"],"……角は崩れない","……とりあえず一本","……崩れた"],
+    ["しらたき","batter","bench","C",[],"R","R",30,"crafty","normal","細く長く支える控え捕手",["gold_glove"],"細くても飛ぶよ","つなぎます","すり抜けたか","細く長く粘ります"],
+    ["ごぼうまき","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","どこでも巻き込む内野の便利屋",["mood_maker"],"巻き込んだぜ！","ぐるっと一本！","巻き戻して！","呼ばれて巻き込み！"],
+    ["きんちゃく","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","中身が詰まった外野ユーティリティ",[],"袋から出たね","きゅっと結ぶよ","ほどけたか","袋の中身、見せます"],
+    ["おやじ","batter","bench","DH",[],"R","L",43,"stoic","late","屋台の主人。代打の神様",["pinch_hitter","eye_master"],"……味は変わらん","……へい、お待ち","……今日は店じまいか","……ひと仕事するか"],
+    ["だしまき","batter","bench","1B",[],"R","R",38,"hotblooded","late","当たれば場外の一発屋",["pinch_hitter","free_swinger"],"特大だし巻きじゃあ！","当たっただけで十分！","空振りも豪快よ！","一発だけ見とけ！"],
+    ["ひとくち","batter","bench","CF",["LF","RF"],"R","R",22,"cheerful","early","代走専門。一口で次の塁へ",["speedster"],"え、走らなくていいの？","ぱくっと出塁！","ごちそうさま〜","走る準備できてます！"],
+    ["からし","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","ピリ辛。走れるが守備は雑",["speedster","error_prone"],"ピリッときたか！","辛口ヒット！","つけすぎた！","ツーンと走るぜ！"],
+    ["ぬるかん","batter","bench","3B",["1B","2B"],"R","L",36,"stoic","late","終盤の守備固め。打撃はぬるい",["gold_glove"],"……ぬるいはずが","……ぬるく一本","……ぬるかった","……守りは任せろ"],
+    ["たいしょう","pitcher","SP","P",[],"R","R",28,"hotblooded","normal","店を背負う剛腕エース",["fireballer","strikeout_king"],"今日も店を開けるぜ！","あとは頼んだ！"],
+    ["つゆだく","pitcher","SP","P",[],"L","L",30,"cool","normal","ゴロの山を築く左の2番手",["groundballer","ice_veins"],"たっぷり浸します","あとはお願いします"],
+    ["ぐつぐつ","pitcher","SP","P",[],"R","R",33,"stoic","late","完投型。立ち上がりは弱い",["iron_arm","slow_starter"],"……じっくり煮込む","……まだ煮えてた"],
+    ["ほくほく","pitcher","SP","P",[],"R","L",36,"crafty","late","遅球と制球で煙に巻く軟投派",["control_artist","gopher_ball"],"ほくほく料理するよ","冷めないうちにね"],
+    ["あつあつ","pitcher","SP","P",[],"R","R",19,"cheerful","late","高卒ドラ1。熱いが荒削り",["fireballer","wild_thing","glass_cannon"],"やけどさせます！","先輩すみません！"],
+    ["ことこと","pitcher","RP","P",[],"R","R",31,"stoic","normal","長丁場を任されるロング要員",["iron_arm"],"……弱火で行く","……長くなるぞ"],
+    ["ちょいたし","pitcher","RP","P",[],"L","L",34,"crafty","normal","左打者に一刺しのワンポイント",["lefty_specialist","wild_thing"],"ひと味足します","左は任せて"],
+    ["ゆげ","pitcher","RP","P",[],"R","R",28,"cool","normal","湯気のように低く滑るサイド",["groundballer","control_artist"],"低くいきます","ゴロで仕留めます"],
+    ["あばれもち","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだが行方不明の暴れ馬",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["ひけし","pitcher","RP","P",[],"R","R",41,"stoic","late","修羅場を知る火消しの老兵",["ice_veins","slow_starter"],"……火は消す","……ワシの出番か"],
+    ["こんぶ","pitcher","SU","P",[],"L","L",28,"cool","normal","八回の出汁。切れ味鋭いカット",["ice_veins","strikeout_king"],"八回は私の味です","出汁は取ります"],
+    ["かつお","pitcher","SU","P",[],"R","R",25,"hotblooded","early","速球とフォークの勢いある右腕",["fireballer","gopher_ball"],"削って出すぜ！","旨味を出すぞ！"],
+    ["ふっとう","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に沸き立つ無表情の守護神",["closer_mentality","strikeout_king","ice_veins"],"……沸かせる","……終わりだ"],
+
+    // 2. 駄菓子系 (30)
+    ["ラムネ","batter","starter","CF",[],"R","L",23,"cheerful","early","シュワっと塁を駆け抜ける一番",["speedster"],"シュワっと弾けた！","ビー玉みたいに転がれ！","炭酸抜けちゃった！"],
+    ["ガムゾウ","batter","starter","SS",["2B"],"R","S",27,"cool","normal","粘り強い守備はガム並み",["gold_glove"],"噛み応えありました","粘って一本","味が消えましたね"],
+    ["ふがし","batter","starter","2B",[],"R","L",29,"crafty","normal","軽く振って確実に当てる職人",["contact_hitter"],"軽く振っただけさ","甘いとこ貰うよ","砂糖が足りんな"],
+    ["うまいぼう","batter","starter","1B",[],"R","R",31,"stoic","normal","十円とは思えぬ打棒の四番",["slugger","clutch"],"……うまい","……サクッとな","……味が薄い"],
+    ["きなこぼう","batter","starter","DH",[],"R","R",28,"hotblooded","normal","粉雪のごとく三振も飛ばす",["slugger","free_swinger"],"粉々にしたぜ！","ガツンといった！","むせたぁぁ！"],
+    ["ブタメン","batter","starter","3B",["1B"],"R","R",32,"hotblooded","late","小さくても勝負どころで爆発",["clutch"],"三分で決めた！","お湯はもう入れた！","のびちまった！"],
+    ["すあま","batter","starter","LF",[],"R","L",26,"cheerful","normal","波があるもちもち打者",["streaky"],"もちっと飛んだ！","今日はいい日！","あらら、べたべた"],
+    ["かりんとう","batter","starter","RF",["CF"],"R","R",25,"cool","early","黒くて硬い、肩は国内最強級",["cannon_arm"],"硬さには自信が","蜜は後で味わう","折れましたね"],
+    ["せんべえ","batter","starter","C",[],"R","R",36,"stoic","late","焼き上がり済みの渋い名捕手",["gold_glove","sluggish"],"……焼けたな","……パリッと一本","……割れた"],
+    ["ひもキュー","batter","bench","C",[],"R","R",30,"crafty","normal","引っ張り上手な控え捕手",["gold_glove"],"引っ張っちゃった","ぐいっと一本","ちぎれたか","引っ張りますよ"],
+    ["あんずぼう","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","酸っぱくベンチを盛り上げる内野手",["mood_maker"],"すっぱ〜い！最高！","ぺろっと出塁！","ありゃ、種だ！","酸っぱくいくよ！"],
+    ["ソースせん","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","どこにでも染み込む外野の控え",[],"こってり出たね","ソースは多めで","しけっちゃった","濃い仕事します"],
+    ["ごえんだま","batter","bench","DH",[],"R","L",42,"stoic","late","ご縁を呼ぶ代打の神様",["pinch_hitter","eye_master"],"……ご縁があった","……いい縁だ","……縁がなかった","……ご縁を結ぼう"],
+    ["ビッグカツ","batter","bench","1B",[],"R","R",37,"hotblooded","late","当たれば特大。当たらなければ空振り",["pinch_hitter","free_swinger"],"特大カツじゃあ！","当たりゃ十分！","衣だけ空振り！","一撃で揚げる！"],
+    ["ヨーグル","batter","bench","CF",["LF","RF"],"R","R",21,"cheerful","early","ひとなめで次の塁へ走る代走",["speedster"],"あれ、走らなくていい？","ぺろっと出塁！","溶けちゃった〜","いつでも走れます！"],
+    ["あたりくじ","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","走れば当たり。守れば外れ",["speedster","error_prone"],"大当たりだぁ！","もう一本もらうぜ！","はずれかよ！","当たり引いてくる！"],
+    ["おまけ","batter","bench","3B",["1B","2B"],"R","L",35,"stoic","late","終盤の守備固め。打撃はおまけ",["gold_glove"],"……おまけが出た","……おまけの一本","……おまけだしな","……守りは任せろ"],
+    ["キャラメル","pitcher","SP","P",[],"R","R",27,"hotblooded","normal","甘くない直球で押す団のエース",["fireballer","strikeout_king"],"甘くはないぜ！","後は頼むぜ！"],
+    ["みつまめ","pitcher","SP","P",[],"L","L",29,"cool","normal","冷静にゴロを量産する左腕",["groundballer","ice_veins"],"冷たく抑えます","あとはお願いします"],
+    ["かたぬき","pitcher","SP","P",[],"R","R",34,"stoic","late","完投型。割れるまで投げ抜く",["iron_arm","slow_starter"],"……割れずに抜く","……まだ割れてない"],
+    ["ところてん","pitcher","SP","P",[],"R","L",37,"crafty","late","つるりと打者をかわす軟投派",["control_artist","gopher_ball"],"つるっと行こうか","押し出されるよ"],
+    ["ぱちぱち","pitcher","SP","P",[],"R","R",19,"cheerful","late","弾ける速球。制球はまだ弾け中",["fireballer","wild_thing","glass_cannon"],"ぱちぱち行きます！","先輩すみません！"],
+    ["ながもち","pitcher","RP","P",[],"R","R",31,"stoic","normal","長持ちするロング要員",["iron_arm"],"……長く持たせる","……長丁場だな"],
+    ["さきいか","pitcher","RP","P",[],"L","L",33,"crafty","normal","左打者を噛みちぎるワンポイント",["lefty_specialist","wild_thing"],"噛み応え見せる","左は任せて"],
+    ["くずもち","pitcher","RP","P",[],"R","R",28,"cool","normal","低く滑るサイドスロー",["groundballer","control_artist"],"低く滑らせます","ゴロで仕留めます"],
+    ["ばくだん","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだが行方不明の火薬庫",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["おばちゃん","pitcher","RP","P",[],"R","R",41,"stoic","late","駄菓子屋育ち。修羅場の火消し",["ice_veins","slow_starter"],"……火は消すよ","……ワシの出番か"],
+    ["ソーダ","pitcher","SU","P",[],"L","L",28,"cool","normal","八回に弾ける切れ味鋭い左腕",["ice_veins","strikeout_king"],"八回は私の味です","栓を抜きます"],
+    ["ハッカ","pitcher","SU","P",[],"R","R",25,"hotblooded","early","スースーする速球とフォーク",["fireballer","gopher_ball"],"冷やしてやるぜ！","スースーさせる！"],
+    ["おおあたり","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に引き当てる無表情の守護神",["closer_mentality","strikeout_king","ice_veins"],"……当たりだ","……終わりだ"],
+
+    // 3. 深海系 (30)
+    ["ホタルイカ","batter","starter","CF",[],"R","L",24,"cheerful","early","光りながら塁を駆ける一番",["speedster"],"ピカッと光った！","暗闇でも見えてる！","光量不足だ！"],
+    ["チョウチン","batter","starter","SS",["2B"],"R","S",27,"cool","normal","灯りを頼りにゴロを捌く名手",["gold_glove"],"灯りが届きました","獲物は逃しません","灯りが消えた"],
+    ["ミツクリ","batter","starter","2B",[],"R","L",29,"crafty","normal","顎を伸ばして安打を拾う職人",["contact_hitter"],"顎が伸びたね","ぱくっと拾うよ","空を噛んだか"],
+    ["ダイオウ","batter","starter","1B",[],"R","R",31,"stoic","normal","巨体で長打を放つ不動の四番",["slugger","clutch"],"……深海まで届く","……重い一撃だ","……浮上する"],
+    ["ヌタウナギ","batter","starter","DH",[],"R","R",28,"hotblooded","normal","ぬるぬる空振りも豪快な怪力",["slugger","free_swinger"],"ぬるっと場外だ！","ぐにゃっと当てた！","滑って空振りだ！"],
+    ["メンダコ","batter","starter","3B",["1B"],"R","R",26,"cheerful","normal","ふわふわ愛されムラのある打者",["streaky","mood_maker"],"耳でパタパタ飛んだ！","今日はふわふわ好調！","ぺたんと沈んだ〜"],
+    ["ラブカ","batter","starter","LF",[],"R","L",33,"crafty","late","生きた化石の渋い左翼手",["eye_master"],"古い技でもな","見極め済みだ","今のは見送りだ"],
+    ["リュウグウ","batter","starter","RF",["CF"],"R","R",25,"hotblooded","early","竜宮から放つ豪速レーザー",["cannon_arm"],"竜宮まで飛んだ！","全力で撃ち抜く！","熱くなりすぎた！"],
+    ["シーラカンス","batter","starter","C",[],"R","R",37,"stoic","late","数億年動かぬ壁。鈍足",["gold_glove","sluggish"],"……悠久の一振りだ","……動じない","……時が止まった"],
+    ["ウミユリ","batter","bench","C",[],"R","R",30,"crafty","normal","根を張る堅実な控え捕手",["gold_glove"],"揺れて飛んだよ","ゆらりと一本","流されたか","ゆらゆら粘ります"],
+    ["ヒトデ","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","五方向どこでも守る内野の便利屋",["mood_maker"],"星形に飛んだ！","腕を伸ばして一本！","切れても生えるさ！","五本腕でやります！"],
+    ["クリオネ","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","見た目は天使。中身は走れる外野手",[],"本性を現したよ","羽ばたいて一本","凍っちゃった","天使の顔で行くよ"],
+    ["ナマコ","batter","bench","DH",[],"R","L",42,"stoic","late","動かず待つ代打の神様",["pinch_hitter","eye_master"],"……待った甲斐だ","……動かずとも打つ","……縮んだな","……じっくり待とう"],
+    ["グソクムシ","batter","bench","1B",[],"R","R",38,"hotblooded","late","当たれば特大の一発屋",["pinch_hitter","free_swinger"],"丸まって飛ばす！","当たれば十分だ！","丸まっちまった！","一撃に賭ける！"],
+    ["ハダカイワシ","batter","bench","CF",["LF","RF"],"R","R",22,"cheerful","early","群れを抜け出す代走の切り札",["speedster"],"え、走らなくていい？","群れから抜けるよ！","群れに戻ります〜","いつでも泳げます！"],
+    ["ホウライエソ","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","牙むく俊足。守備はやや雑",["speedster","error_prone"],"牙で噛みついた！","一気に奪うぜ！","噛み損ねた！","獲物を狩ってくる！"],
+    ["タカアシガニ","batter","bench","3B",["1B","2B"],"R","L",36,"stoic","late","終盤の守備固め。長い腕で捕る",["gold_glove"],"……脚より腕だ","……ハサミで一本","……空を切った","……守りは任せろ"],
+    ["ダイオウイカ","pitcher","SP","P",[],"R","R",27,"hotblooded","normal","十本の腕から放つ豪速球のエース",["fireballer","strikeout_king"],"深海の王を見せる！","後は任せたぞ！"],
+    ["アンコウ","pitcher","SP","P",[],"L","L",29,"cool","normal","待ち伏せでゴロを量産する左腕",["groundballer","ice_veins"],"静かに待ち伏せます","あとはお願いします"],
+    ["チンアナゴ","pitcher","SP","P",[],"R","R",33,"stoic","late","完投型。立ち上がりは遅い",["iron_arm","slow_starter"],"……穴から出る","……まだ潜れる"],
+    ["ヤドカリ","pitcher","SP","P",[],"R","L",36,"crafty","late","殻を替えつつ精密に刻む軟投派",["control_artist","gopher_ball"],"殻を替えて行こう","引っ越しだね"],
+    ["コザメ","pitcher","SP","P",[],"R","R",19,"cheerful","late","荒削りな高卒ルーキー",["fireballer","wild_thing","glass_cannon"],"がぶっと行きます！","先輩すみません！"],
+    ["オンデンザメ","pitcher","RP","P",[],"R","R",31,"stoic","normal","ゆっくり長く投げるロング要員",["iron_arm"],"……ゆっくり潜る","……長丁場だな"],
+    ["ヒラメ","pitcher","RP","P",[],"L","L",33,"crafty","normal","左打者だけを狙う一匹",["lefty_specialist","wild_thing"],"片側だけ見ます","左は任せて"],
+    ["タチウオ","pitcher","RP","P",[],"R","R",28,"cool","normal","立ち泳ぎのように低く投げるサイド",["groundballer","control_artist"],"低く立ち込みます","ゴロで仕留めます"],
+    ["デメニギス","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだがどこに行くか不明",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["ヌシ","pitcher","RP","P",[],"R","R",41,"stoic","late","海底の主。修羅場の火消し役",["ice_veins","slow_starter"],"……火は消す","……ワシの出番か"],
+    ["ミズウオ","pitcher","SU","P",[],"L","L",28,"cool","normal","八回に光る切れ味鋭い左腕",["ice_veins","strikeout_king"],"八回は私の海です","潮目を変えます"],
+    ["ホテイウオ","pitcher","SU","P",[],"R","R",25,"hotblooded","early","丸い体から放つ速球とフォーク",["fireballer","gopher_ball"],"丸ごとぶつける！","吸い付いてやる！"],
+    ["マッコウ","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に浮上する無表情の守護神",["closer_mentality","strikeout_king","ice_veins"],"……潜行完了だ","……終わりだ"],
+
+    // 4. 文房具系 (30)
+    ["ホチキス","batter","starter","CF",[],"R","L",24,"cheerful","early","ガチャンと塁を奪う一番打者",["speedster"],"ガチャンと決めた！","しっかり留めたぜ！","芯が詰まった！"],
+    ["コンパス","batter","starter","SS",["2B"],"R","S",27,"cool","normal","円を描くように守る名手",["gold_glove"],"軌道は完璧です","半径内です","針がブレました"],
+    ["ものさし","batter","starter","2B",[],"R","L",29,"crafty","normal","ストライクゾーンを測る安打製造機",["contact_hitter"],"寸法通りです","ミリ単位だよ","目盛りがズレた"],
+    ["ぶんちん","batter","starter","1B",[],"R","R",31,"stoic","normal","どっしり重い不動の四番",["slugger","clutch"],"……押さえつけた","……動かん","……風に飛ばされた"],
+    ["カッター","batter","starter","DH",[],"R","R",28,"hotblooded","normal","切れ味抜群だが空振りも切れる",["slugger","free_swinger"],"スパッと切った！","ザクッと行った！","刃こぼれだ！"],
+    ["ふでばこ","batter","starter","3B",["1B"],"R","R",32,"hotblooded","late","中身は豪華。勝負強い男",["clutch"],"中身を見せたぜ！","蓋を開けるぞ！","カラカラ鳴った！"],
+    ["セロテープ","batter","starter","LF",[],"R","L",26,"cheerful","normal","くっつく日と剥がれる日の差が激しい",["streaky","mood_maker"],"ぴったりくっついた！","今日は粘着力MAX！","あれ、剥がれた〜"],
+    ["ぶんまわし","batter","starter","RF",["CF"],"R","R",25,"cool","early","ぐるりと回して刺す強肩",["cannon_arm"],"弧を描きました","狙い通りです","回しすぎました"],
+    ["すずり","batter","starter","C",[],"R","R",36,"stoic","late","墨を磨るように動かぬ老練捕手",["gold_glove","sluggish"],"……墨が乗った","……静かに一本","……かすれたな"],
+    ["ふうとう","batter","bench","C",[],"R","R",30,"crafty","normal","しっかり封をする控え捕手",["gold_glove"],"中身は豪華だね","確実に届けます","宛先不明か","きっちり届けます"],
+    ["クリップ","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","挟んで繋ぐ内野の便利屋",["mood_maker"],"挟み込んだぜ！","繋ぎは任せて！","外れちゃった！","ぱちんと繋ぐよ！"],
+    ["えんぴつ","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","削れば削るほど何でもこなす",[],"芯を捉えたよ","書き込んだね","折れちゃった","書き直しは得意さ"],
+    ["ハンコ","batter","bench","DH",[],"R","L",42,"stoic","late","最後に判を押す代打の神様",["pinch_hitter","eye_master"],"……承認だ","……確かに受け取った","……却下された","……判を押してくる"],
+    ["マジック","batter","bench","1B",[],"R","R",38,"hotblooded","late","太く濃い一発屋。裏写りも多い",["pinch_hitter","free_swinger"],"太字で書いたぜ！","当たりゃ濃いぞ！","にじんじまった！","一筆入魂じゃ！"],
+    ["けしかす","batter","bench","CF",["LF","RF"],"R","R",22,"cheerful","early","軽くて速い代走の切り札",["speedster"],"え、走らなくていい？","こすって出塁！","消えちゃった〜","いつでも走れます！"],
+    ["のりしろ","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","俊足だが守備はベタベタ雑",["speedster","error_prone"],"貼り付いたぜ！","くっついて走る！","はみ出した！","糊付けして走る！"],
+    ["ふせん","batter","bench","3B",["1B","2B"],"R","L",36,"stoic","late","終盤にペタリと貼る守備固め",["gold_glove"],"……意外だったな","……付箋の一本だ","……剥がれた","……守りは任せろ"],
+    ["シャーペン","pitcher","SP","P",[],"R","R",27,"hotblooded","normal","芯の通った速球を投げる団のエース",["fireballer","strikeout_king"],"芯で抑えてやる！","あとは頼んだぞ！"],
+    ["ボールペン","pitcher","SP","P",[],"L","L",29,"cool","normal","滑らかにゴロを量産する左腕",["groundballer","ice_veins"],"淡々と書き込みます","あとはお願いします"],
+    ["けしゴム","pitcher","SP","P",[],"R","R",33,"stoic","late","最後まですり減って投げ抜く",["iron_arm","slow_starter"],"……消してみせる","……まだ消せた"],
+    ["インク","pitcher","SP","P",[],"R","L",36,"crafty","late","にじむ軟投で打者を惑わす",["control_artist","gopher_ball"],"じわっと攻めよう","にじんだらごめん"],
+    ["クレヨン","pitcher","SP","P",[],"R","R",19,"cheerful","late","はみ出す高卒ルーキー",["fireballer","wild_thing","glass_cannon"],"はみ出して行きます！","先輩すみません！"],
+    ["ちょうぼ","pitcher","RP","P",[],"R","R",31,"stoic","normal","ページを繰るように長く投げる",["iron_arm"],"……記録を続ける","……長丁場だな"],
+    ["ピンセット","pitcher","RP","P",[],"L","L",33,"crafty","normal","左打者だけをつまむワンポイント",["lefty_specialist","wild_thing"],"ひと粒つまみます","左は任せて"],
+    ["とじひも","pitcher","RP","P",[],"R","R",28,"cool","normal","低く這うサイドスロー",["groundballer","control_artist"],"低く結びます","ゴロで仕留めます"],
+    ["かんしゃく","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだが荒れ球の癇癪持ち",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["しゅうせい","pitcher","RP","P",[],"R","R",41,"stoic","late","ミスを白く塗り直す火消し老兵",["ice_veins","slow_starter"],"……上から塗る","……ワシの出番か"],
+    ["ラインマ","pitcher","SU","P",[],"L","L",28,"cool","normal","八回に線を引く切れ味鋭い左腕",["ice_veins","strikeout_king"],"八回は私の線です","線を引きます"],
+    ["サインペン","pitcher","SU","P",[],"R","R",25,"hotblooded","early","勢いある速球とフォークの右腕",["fireballer","gopher_ball"],"サイン決めてやる！","書き殴るぜ！"],
+    ["しめきり","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に迫る無表情の守護神",["closer_mentality","strikeout_king","ice_veins"],"……時間切れだ","……終わりだ"],
+
+    // 5. 天気系 (30)
+    ["ひなた","batter","starter","CF",[],"R","L",24,"cheerful","early","日差しより早く塁を駆ける一番",["speedster"],"お日様まで届いた！","ぽかぽか出塁！","雲がかかった！"],
+    ["つむじ","batter","starter","SS",["2B"],"R","S",27,"cool","normal","風のように打球をさらう名手",["gold_glove"],"風向きが良かった","巻き込みました","風が止みました"],
+    ["しぐれ","batter","starter","2B",[],"R","L",29,"crafty","normal","降り止まぬ安打を放つ職人",["contact_hitter"],"通り雨さ","しとしと打つよ","傘を忘れたな"],
+    ["たいふう","batter","starter","1B",[],"R","R",31,"stoic","normal","暴風のような不動の四番",["slugger","clutch"],"……上陸した","……風は強い","……目に入った"],
+    ["かみなり","batter","starter","DH",[],"R","R",28,"hotblooded","normal","落ちれば特大。外れれば空振り",["slugger","free_swinger"],"ドカンと落ちた！","ビリッと来た！","不発だぁぁ！"],
+    ["ゆうだち","batter","starter","3B",["1B"],"R","R",32,"hotblooded","late","突然降り出す勝負強い男",["clutch"],"突然降ってきた！","ここ一番で降る！","降り損ねた！"],
+    ["はるいち","batter","starter","LF",[],"R","L",26,"cheerful","normal","吹く日は絶好調。吹かない日は沈黙",["streaky","mood_maker"],"春が来たー！","今日は暖かい！","まだ寒かった〜"],
+    ["こがらし","batter","starter","RF",["CF"],"R","R",25,"cool","early","北風のような強烈なレーザー",["cannon_arm"],"冷たく吹き抜けた","狙い通りです","吹き損ねました"],
+    ["あさぎり","batter","starter","C",[],"R","R",36,"stoic","late","霧の中でも動じぬ鈍足の名捕手",["gold_glove","sluggish"],"……霧が晴れた","……静かに一本","……見えなかった"],
+    ["おぼろ","batter","bench","C",[],"R","R",30,"crafty","normal","ぼんやり見えて堅実な控え捕手",["gold_glove"],"霞んで飛んだね","ぼんやり一本","霞んでたか","ぼんやり粘ります"],
+    ["ミゾレ","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","雨でも雪でもない内野の便利屋",["mood_maker"],"どっちでもない一発！","ぐしゃっと一本！","溶けちゃった！","中間は任せて！"],
+    ["ニジ","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","七色にこなす外野ユーティリティ",[],"橋がかかったね","七色に打つよ","消えちゃった","虹を架けるよ"],
+    ["かげろう","batter","bench","DH",[],"R","L",42,"stoic","late","揺らめく代打の神様",["pinch_hitter","eye_master"],"……幻ではない","……揺れたな","……幻だった","……揺らいでくる"],
+    ["いなずま","batter","bench","1B",[],"R","R",38,"hotblooded","late","一閃の代打。外れれば静寂",["pinch_hitter","free_swinger"],"一閃じゃあ！","光ったら当たりだ！","雷鳴だけじゃ！","一撃で決める！"],
+    ["そよかぜ","batter","bench","CF",["LF","RF"],"R","R",22,"cheerful","early","風に乗る代走の切り札",["speedster"],"え、走らなくていい？","風に乗って出塁！","そよ風でした〜","いつでも走れます！"],
+    ["ふぶき","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","吹き荒れる俊足。守備は荒れ模様",["speedster","error_prone"],"吹き飛ばしたぜ！","吹雪のごとく走る！","視界ゼロだ！","吹き荒れてくる！"],
+    ["てるてる","batter","bench","3B",["1B","2B"],"R","L",36,"stoic","late","終盤に吊るされる守備固め",["gold_glove"],"……晴れたな","……願いが叶った","……雨だったか","……守りは任せろ"],
+    ["スコール","pitcher","SP","P",[],"R","R",27,"hotblooded","normal","叩きつける豪速球のエース",["fireballer","strikeout_king"],"土砂降りにしてやる！","あとは頼んだぞ！"],
+    ["こさめ","pitcher","SP","P",[],"L","L",29,"cool","normal","静かにゴロを降らせる左腕",["groundballer","ice_veins"],"静かに降らせます","あとはお願いします"],
+    ["ごうせつ","pitcher","SP","P",[],"R","R",33,"stoic","late","完投型。降り積もるまで投げ抜く",["iron_arm","slow_starter"],"……雪に変える","……まだ積もれた"],
+    ["ゆうなぎ","pitcher","SP","P",[],"R","L",36,"crafty","late","凪の中で精密に刻む軟投派",["control_artist","gopher_ball"],"風を止めてあげよう","凪も終わりだね"],
+    ["あられ","pitcher","SP","P",[],"R","R",19,"cheerful","late","バラバラ降る荒削りな高卒新人",["fireballer","wild_thing","glass_cannon"],"ばらばら行きます！","先輩すみません！"],
+    ["ながあめ","pitcher","RP","P",[],"R","R",31,"stoic","normal","いつまでも降り続くロング要員",["iron_arm"],"……降り続ける","……長丁場だな"],
+    ["ひょう","pitcher","RP","P",[],"L","L",33,"crafty","normal","左打者を撃ち抜くワンポイント",["lefty_specialist","wild_thing"],"一撃で降らす","左は任せて"],
+    ["あまやどり","pitcher","RP","P",[],"R","R",28,"cool","normal","低く滑るサイドスロー",["groundballer","control_artist"],"低く雨宿りです","ゴロで仕留めます"],
+    ["おおあらし","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだが荒れ狂う暴風雨",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["ふゆぞら","pitcher","RP","P",[],"R","R",41,"stoic","late","冬空の下、火を消す老練の火消し",["ice_veins","slow_starter"],"……火は消す","……ワシの出番か"],
+    ["ブリザード","pitcher","SU","P",[],"L","L",28,"cool","normal","八回に吹き荒れる切れ味の左腕",["ice_veins","strikeout_king"],"八回は私の吹雪です","凍らせます"],
+    ["たつまき","pitcher","SU","P",[],"R","R",25,"hotblooded","early","渦巻く速球とフォークの右腕",["fireballer","gopher_ball"],"巻き上げてやる！","竜巻を呼ぶぜ！"],
+    ["かいせい","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に雲ひとつなく締める守護神",["closer_mentality","strikeout_king","ice_veins"],"……雲は残さない","……終わりだ"],
+
+    // 6. 妖怪系 (30)
+    ["からかさ","batter","starter","CF",[],"R","L",24,"cheerful","early","一本足でぴょんぴょん駆ける一番",["speedster"],"ぴょーんと飛んだ！","傘を開いて出塁！","ベロが出ちゃった！"],
+    ["きつね","batter","starter","SS",["2B"],"R","S",27,"cool","normal","化かすように打球をさばく名手",["gold_glove"],"化かされましたね","騙されましたか","葉っぱでした"],
+    ["かっぱ","batter","starter","2B",[],"R","L",29,"crafty","normal","皿を濡らさず安打を量産する職人",["contact_hitter"],"皿が光ったね","きゅうり代はもらう","皿が乾いたか"],
+    ["ぬりかべ","batter","starter","1B",[],"R","R",31,"stoic","normal","どっしり動かぬ壁の四番",["slugger","clutch"],"……壁は越えた","……ぬりつぶす","……動かん"],
+    ["ろくろくび","batter","starter","DH",[],"R","R",28,"hotblooded","normal","首を伸ばして振り回す怪力",["slugger","free_swinger"],"首ごと飛ばした！","ぐいんと伸びた！","首をかしげた！"],
+    ["ひとつめ","batter","starter","3B",["1B"],"R","R",32,"hotblooded","late","一点を見据える勝負強い男",["clutch"],"一点突破だ！","見えてるぜ！","瞬きしちまった！"],
+    ["ざしきわらし","batter","starter","LF",[],"R","L",26,"cheerful","normal","居れば絶好調。居ないと沈黙",["streaky","mood_maker"],"福を呼んだよ！","今日はいる日！","今日は出かけてた〜"],
+    ["てんぐ","batter","starter","RF",["CF"],"R","R",25,"cool","early","空を翔けるような強肩",["cannon_arm"],"鼻が高いですね","風を切りました","団扇が空を切った"],
+    ["ぬらりひょん","batter","starter","C",[],"R","R",37,"stoic","late","いつの間にか居座る老練捕手",["gold_glove","sluggish"],"……勝手に飛んだ","……上がり込んだ","……茶でも飲むか"],
+    ["こだま","batter","bench","C",[],"R","R",30,"crafty","normal","声を返す堅実な控え捕手",["gold_glove"],"響いたねえ","繰り返すよ","空耳だったか","山びこで粘るよ"],
+    ["ばけたぬき","batter","bench","2B",["3B","SS"],"R","R",28,"cheerful","normal","何にでも化ける内野の便利屋",["mood_maker"],"化けて飛ばした！","ぽんと一本！","しっぽ出ちゃった！","何にでも化けるよ！"],
+    ["いったんもめん","batter","bench","LF",["CF","RF"],"R","L",26,"crafty","normal","ひらりと外野を舞う万能控え",[],"ひらりと越えたよ","風に乗ったね","ほどけちゃった","ひらひら行くよ"],
+    ["ゆうれい","batter","bench","DH",[],"R","L",42,"stoic","late","化けて出る代打の神様",["pinch_hitter","eye_master"],"……うらめしや","……出てきたぞ","……成仏する","……化けて出よう"],
+    ["おにがわら","batter","bench","1B",[],"R","R",38,"hotblooded","late","鬼の形相の一発屋",["pinch_hitter","free_swinger"],"鬼の金棒じゃあ！","当たりゃ鬼じゃ！","金棒が空を切った！","一撃で祓う！"],
+    ["ひとだま","batter","bench","CF",["LF","RF"],"R","R",22,"cheerful","early","ふわり走る代走の切り札",["speedster"],"え、走らなくていい？","ふわっと出塁！","消えちゃった〜","いつでも走れます！"],
+    ["かまいたち","batter","bench","RF",["CF"],"R","R",24,"hotblooded","early","切り裂く俊足。守備は雑",["speedster","error_prone"],"スパッと切った！","三匹で走るぜ！","切り損ねた！","斬って走る！"],
+    ["がいこつ","batter","bench","3B",["1B","2B"],"R","L",36,"stoic","late","終盤にカタカタ現れる守備固め",["gold_glove"],"……骨が鳴った","……カタカタ一本","……骨折り損だ","……守りは任せろ"],
+    ["しゅてん","pitcher","SP","P",[],"R","R",27,"hotblooded","normal","酒呑みの鬼。豪速球のエース",["fireballer","strikeout_king"],"鬼の力を見せる！","あとは頼んだぞ！"],
+    ["ゆきおんな","pitcher","SP","P",[],"L","L",29,"cool","normal","凍える静けさでゴロを量産する左腕",["groundballer","ice_veins"],"静かに凍らせます","あとはお願いします"],
+    ["だいだら","pitcher","SP","P",[],"R","R",33,"stoic","late","巨人の完投型。立ち上がりは鈍い",["iron_arm","slow_starter"],"……山を動かす","……まだ歩ける"],
+    ["ぬえ","pitcher","SP","P",[],"R","L",37,"crafty","late","正体不明の変化球で煙に巻く",["control_artist","gopher_ball"],"正体は見せないよ","夜に紛れるよ"],
+    ["おにのこ","pitcher","SP","P",[],"R","R",19,"cheerful","late","角が生えたての荒削りルーキー",["fireballer","wild_thing","glass_cannon"],"角で突っ込みます！","先輩すみません！"],
+    ["やまんば","pitcher","RP","P",[],"R","R",31,"stoic","normal","山奥で長く粘るロング要員",["iron_arm"],"……山に籠もる","……長丁場だな"],
+    ["あずきあらい","pitcher","RP","P",[],"L","L",33,"crafty","normal","左打者をじゃりじゃり洗うワンポイント",["lefty_specialist","wild_thing"],"ひと洗いします","左は任せて"],
+    ["かわうそ","pitcher","RP","P",[],"R","R",28,"cool","normal","水面を滑るように低く投げるサイド",["groundballer","control_artist"],"低く泳ぎます","ゴロで仕留めます"],
+    ["うしおに","pitcher","RP","P",[],"R","R",26,"hotblooded","early","160km/hだが暴れ牛の荒れ球",["fireballer","wild_thing","glass_cannon"],"どこ行くかな！","吹っ飛ばす！"],
+    ["えんまさま","pitcher","RP","P",[],"R","R",41,"stoic","late","裁きを下す老練の火消し役",["ice_veins","slow_starter"],"……裁きを下す","……ワシの出番か"],
+    ["たまも","pitcher","SU","P",[],"L","L",28,"cool","normal","八回に九尾が揺れる切れ味の左腕",["ice_veins","strikeout_king"],"八回は私の夜です","惑わせます"],
+    ["らいじゅう","pitcher","SU","P",[],"R","R",25,"hotblooded","early","雷とともに降る速球とフォーク",["fireballer","gopher_ball"],"落雷させてやる！","ビリビリいくぜ！"],
+    ["しにがみ","pitcher","CP","P",[],"R","R",30,"stoic","normal","九回に鎌を振る無表情の守護神",["closer_mentality","strikeout_king","ice_veins"],"……刈り取る","……終わりだ"],
+  ];
 })();
