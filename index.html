@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- ファイル分割により 'unsafe-inline' を撤廃した厳格なCSP -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self';">
 <title>Baseball Microkernel</title>
 <link rel="stylesheet" href="css/style.css">
@@ -11,7 +10,7 @@
 <body>
 <h1>
   <span>⚾ Baseball Microkernel</span>
-  <span class="subtitle">7球団91名収録・俯瞰スタジアム版</span>
+  <span class="subtitle">6球団180名＋ドラフト170名・調子＆成長対応版</span>
 </h1>
 
 <!-- 上部HUD：イニングスコア＋BSO -->
@@ -51,55 +50,41 @@
       </clipPath>
     </defs>
 
-    <!-- 外周スタンド・観客席 -->
     <rect width="600" height="412" fill="#1b262c"/>
     <path d="M 18 148 Q 300 -18 582 148 L 556 170 Q 300 32 44 170 Z" fill="#2b3a42" stroke="#475569" stroke-width="2"/>
     <g id="crowdDots" opacity="0.75"></g>
 
-    <!-- ファウルグラウンドの芝 -->
     <path d="M 38 156 Q 300 10 562 156 L 348 392 L 252 392 Z" fill="#255833"/>
-
-    <!-- ウォーニングトラック -->
     <path d="M 46 154 Q 300 16 554 154 L 300 374 Z" fill="#a8763e"/>
-
-    <!-- フェアゾーン外野芝 -->
     <g clip-path="url(#fairClip)">
       <rect x="40" y="20" width="520" height="360" fill="url(#grassStripe)"/>
     </g>
 
-    <!-- 外野フェンス -->
     <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#1e3a8a" stroke-width="6"/>
     <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#facc15" stroke-width="1.5" stroke-dasharray="8 6"/>
 
-    <!-- 内野ダート＆芝 -->
     <polygon points="300,192 414,284 300,372 186,284" fill="#c18c4d"/>
     <polygon points="300,214 386,284 300,350 214,284" fill="#2f7041"/>
 
-    <!-- マウンド -->
     <circle cx="300" cy="284" r="16" fill="#c18c4d" stroke="#a67338" stroke-width="1.5"/>
     <rect x="294" y="282.5" width="12" height="3" fill="#ffffff"/>
 
-    <!-- ファウルライン -->
     <line x1="300" y1="366" x2="52" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
     <line x1="300" y1="366" x2="548" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
 
-    <!-- バッターボックス＆ホームベース -->
     <circle cx="300" cy="364" r="24" fill="#c18c4d"/>
     <rect x="281" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
     <rect x="309" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
     <polygon points="300,369 294,363 294,358 306,358 306,363" fill="#ffffff" stroke="#1e293b" stroke-width="1"/>
 
-    <!-- 1塁・2塁・3塁ベース -->
     <rect id="base2" x="293" y="191" width="14" height="14" transform="rotate(45 300 198)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
     <rect id="base1" x="399" y="277" width="14" height="14" transform="rotate(45 406 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
     <rect id="base3" x="187" y="277" width="14" height="14" transform="rotate(45 194 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
 
-    <!-- 選手レイヤー -->
     <g id="fieldersLayer"></g>
     <g id="runnersLayer"></g>
     <g id="batterLayer"></g>
 
-    <!-- 打球軌道＆ボールアニメーションレイヤー -->
     <g id="trajectoryLayer">
       <path id="ballTrail" d="" fill="none" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 4" opacity="0"/>
       <circle id="ballShadow" cx="-50" cy="-50" r="4" fill="rgba(0,0,0,0.45)" opacity="0"/>
@@ -160,13 +145,14 @@
   </div>
 </div>
 
-<!-- ボックススコア＆守備能力一覧 -->
+<!-- ボックススコア＆控え・ドラフト候補一覧 -->
 <div class="card">
   <div class="tabs" role="tablist">
     <button class="tab-btn active" data-tab="away" role="tab" id="tabLblAway">ビジター成績</button>
     <button class="tab-btn" data-tab="home" role="tab" id="tabLblHome">ホーム成績</button>
-    <button class="tab-btn" data-tab="def-away" role="tab" id="tabDefAway">ビジター守備・走力</button>
-    <button class="tab-btn" data-tab="def-home" role="tab" id="tabDefHome">ホーム守備・走力</button>
+    <button class="tab-btn" data-tab="def-away" role="tab" id="tabDefAway">ビジター名鑑(30名)</button>
+    <button class="tab-btn" data-tab="def-home" role="tab" id="tabDefHome">ホーム名鑑(30名)</button>
+    <button class="tab-btn" data-tab="draft" role="tab" id="tabDraft">ドラフト候補(170名)</button>
   </div>
 
   <div class="tab-pane active" id="pane-away">
@@ -184,26 +170,31 @@
   </div>
 
   <div class="tab-pane" id="pane-def-away">
-    <div class="box-title">守備配置・守備力（守備・肩・走力の総合評価）</div>
+    <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
     <div class="tbl-wrap"><table class="box-tbl" id="defTblAway"></table></div>
   </div>
 
   <div class="tab-pane" id="pane-def-home">
-    <div class="box-title">守備配置・守備力（守備・肩・走力の総合評価）</div>
+    <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
     <div class="tbl-wrap"><table class="box-tbl" id="defTblHome"></table></div>
+  </div>
+
+  <div class="tab-pane" id="pane-draft">
+    <div class="box-title">ドラフト候補プール（上位50名抜粋・全170名登録済）</div>
+    <div class="tbl-wrap"><table class="box-tbl" id="draftTbl"></table></div>
   </div>
 </div>
 
 <!-- カスタムチームJSON追加 -->
 <div class="card">
   <details>
-    <summary>カスタムチーム追加（13名JSON配列の読み込み）</summary>
+    <summary>カスタムチーム追加（13名または30名JSON配列の読み込み）</summary>
     <div class="row mt-8">
       <input type="text" id="customTeamName" placeholder="チーム名（例：福岡サンダース）" class="flex-input">
       <input type="color" id="customTeamColor" value="#0d9488" title="ユニフォーム色" class="color-input">
       <button id="bAddTeam">チームリストに追加</button>
     </div>
-    <textarea id="teamJsonBox" placeholder="13名分の選手JSON配列（[...]）をここに貼り付けて「チームリストに追加」を押すと対戦選択に出現します。"></textarea>
+    <textarea id="teamJsonBox" placeholder="13名または30名分の選手JSON配列（[...]）を貼り付けて「チームリストに追加」を押すと対戦選択に出現します。"></textarea>
   </details>
 </div>
 
@@ -219,7 +210,7 @@
   </details>
 </div>
 
-<!-- 検証ツール -->
+<!-- 検証ツール＆試合後成長ログ -->
 <div class="card">
   <div class="row">
     <button id="bBulk">100試合シミュ</button>
@@ -235,7 +226,9 @@
 <!-- 1. カーネル基盤 -->
 <script src="js/kernel/security.js"></script>
 <script src="js/kernel/kernel.js"></script>
-<!-- 2. データ＆ヘルパ -->
+<!-- 2. 選手データ＆プリセット6球団＋ドラフト170名 -->
+<script src="data/players-part1.js"></script>
+<script src="data/players-part2.js"></script>
 <script src="data/preset-teams.js"></script>
 <script src="js/engine/helpers.js"></script>
 <!-- 3. 試合エンジンプラグイン -->
@@ -245,11 +238,12 @@
 <script src="js/engine/stats.js"></script>
 <script src="js/engine/manager.js"></script>
 <script src="js/engine/sim.js"></script>
-<!-- 4. 拡張・演出プラグイン -->
+<!-- 4. 拡張・演出・成長プラグイン -->
 <script src="js/plugins/log.js"></script>
 <script src="js/plugins/save.js"></script>
 <script src="js/plugins/assets.js"></script>
 <script src="js/plugins/dialogue.js"></script>
+<script src="js/plugins/growth.js"></script>
 <!-- 5. UI・テスト・起動 -->
 <script src="js/ui/ui.js"></script>
 <script src="js/test/tests.js"></script>
