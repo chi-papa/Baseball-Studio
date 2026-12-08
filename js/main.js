@@ -1,3 +1,9 @@
+window.onerror = (msg, src, line) => {
+  const el = document.getElementById('out');
+  if (el) el.textContent += `[ERROR] ${msg}\n場所: ${src}:${line}\n`;
+};
+
+
 (() => {
   'use strict';
 
