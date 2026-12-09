@@ -3,6 +3,7 @@
 
   const {
     matchup, calcDefenseRating, getFieldersMap, getPlayer,
+    hasTrait, getEffectiveStats,
   } = window.BMK;
 
   const resolver = {
@@ -30,16 +31,60 @@
         { zone: 'RF', x: 442, y: 146 },
       ];
 
-      const resolveBattedBall = (batter, pitcherStats) => {
-        const bs = batter.stats;
+      // 球種・球速・変化量（右投げ基準、左投げは左右反転）
+      const generatePitchProfile = (pitcher, stuff) => {
+        const dir = pitcher.throws === 'L' ? 1 : -1;
+        const fastBase = 132 + stuff * 0.27 + (hasTrait(pitcher, 'fireballer') ? 5 : 0);
+        const type = pick([
+          ['ストレート', 0.44],
+          ['スライダー', 0.18],
+          ['フォーク',   0.13],
+          ['カーブ',     0.11],
+          ['チェンジアップ', 0.08],
+          ['シュート',   0.06],
+        ]);
+
+        const jitter = (R() - 0.5) * 6;
+        let speedKmh = fastBase + jitter;
+        let curveDx = 0;
+        let dropDy = 0;
+
+        if (type === 'スライダー') {
+          speedKmh -= 11; curveDx = 34 * dir; dropDy = 6;
+        } else if (type === 'カーブ') {
+          speedKmh -= 23; curveDx = 28 * dir; dropDy = 20;
+        } else if (type === 'フォーク') {
+          speedKmh -= 10; curveDx = 4 * dir; dropDy = 28;
+        } else if (type === 'チェンジアップ') {
+          speedKmh -= 19; curveDx = -12 * dir; dropDy = 16;
+        } else if (type === 'シュート') {
+          speedKmh -= 4; curveDx = -26 * dir; dropDy = 4;
+        }
+
+        return {
+          pitchType: type,
+          speedKmh: Math.max(105, Math.min(166, Math.round(speedKmh))),
+          curveDx: Math.round(curveDx),
+          dropDy: Math.round(dropDy),
+        };
+      };
+
+      const resolveBattedBall = (batter, bs, pitcher, ps) => {
         const defTeam = rs.half === 'top' ? 'home' : 'away';
         const fielders = getFieldersMap(k, defTeam);
+        const risp = Boolean(rs.bases[1] || rs.bases[2]);
 
-        const rawHitProb = 0.31 + (bs.contact - 50) / 380 - (pitcherStats.stuff - 50) / 380;
+        let hitBonus = 0;
+        if (hasTrait(batter, 'contact_hitter')) hitBonus += 0.035;
+        if (hasTrait(batter, 'clutch') && risp) hitBonus += 0.04;
+        if (hasTrait(pitcher, 'ice_veins') && risp) hitBonus -= 0.04;
+
+        const rawHitProb = 0.31 + (bs.contact - 50) / 380 - (ps.stuff - 50) / 380 + hitBonus;
         const isHardHit = R() < rawHitProb;
 
         if (!isHardHit) {
-          if (R() >= 0.54) {
+          const groundBias = hasTrait(pitcher, 'groundballer') ? 0.65 : 0.54;
+          if (R() >= groundBias) {
             const z = OUTFIELD_ZONES[Math.floor(R() * OUTFIELD_ZONES.length)];
             const f = fielders[z.zone];
             const defVal = calcDefenseRating(f, z.zone);
@@ -53,7 +98,9 @@
           const f = fielders[z.zone];
           const defVal = calcDefenseRating(f, z.zone);
           const fArm = f?.stats.arm ?? 50;
-          const bSpeed = bs.speed ?? 50;
+          let bSpeed = bs.speed ?? 50;
+          if (hasTrait(batter, 'speedster')) bSpeed += 8;
+          if (hasTrait(batter, 'sluggish')) bSpeed -= 10;
 
           const infieldSingleProb = Math.max(0.01, 0.06 + (bSpeed - 50) / 220 - (defVal - 50) / 240 - (fArm - 50) / 280);
           if (R() < infieldSingleProb) {
@@ -62,7 +109,7 @@
 
           if (rs.bases[0] && rs.outs < 2 && z.zone !== 'P') {
             const r1Speed = getPlayer(k, rs.bases[0].id)?.stats.speed ?? 50;
-            const dpProb = Math.min(0.75, Math.max(0.15, 0.42 + (defVal - 50) / 200 - (r1Speed - 50) / 220));
+            const dpProb = Math.min(0.78, Math.max(0.15, 0.42 + (defVal - 50) / 200 - (r1Speed - 50) / 220));
             if (R() < dpProb) {
               return { result: 'doubleplay', zone: z.zone, trajectory: 'grounder', tx: z.x, ty: z.y };
             }
@@ -74,7 +121,11 @@
         const f = fielders[z.zone];
         const defVal = calcDefenseRating(f, z.zone);
 
-        const hr = Math.max(0.02, 0.13 + (bs.power - 50) / 380);
+        let hrBonus = 0;
+        if (hasTrait(batter, 'slugger')) hrBonus += 0.04;
+        if (hasTrait(pitcher, 'gopher_ball')) hrBonus += 0.04;
+
+        const hr = Math.max(0.02, 0.13 + (bs.power - 50) / 380 + hrBonus);
         const tr = Math.max(0.01, 0.03 + (bs.speed - 50) / 600);
         const db = Math.max(0.08, 0.23 + (bs.power - 50) / 480);
         const kind = pick([['homer', hr], ['triple', tr], ['double', db], ['single', Math.max(0.1, 1 - hr - tr - db)]]);
@@ -103,11 +154,35 @@
       k.on('PITCH_THROWN', () => {
         if (rs.over) return;
         const { batter: b, pitcher: base } = matchup(k);
-        const bs = b.stats;
-        const staminaCap = 50 + (base.stats.stamina ?? 50) * 0.5;
-        const tired = Math.max(0, (k.get('stats').pitches[base.id] || 0) - staminaCap) * 0.5;
-        const ps = { control: base.stats.control - tired, stuff: base.stats.stuff - tired };
-        const skill = (bs.contact - 50) / 250 - (ps.stuff - 50) / 300;
+        const bs = getEffectiveStats(b);
+        const pEff = getEffectiveStats(base);
+
+        const staminaCap = 50 + (pEff.stamina ?? 50) * 0.5 + (hasTrait(base, 'iron_arm') ? 15 : 0);
+        const drainRate = hasTrait(base, 'glass_cannon') ? 0.75 : 0.5;
+        const tired = Math.max(0, (k.get('stats').pitches[base.id] || 0) - staminaCap) * drainRate;
+
+        let ctrl = pEff.control - tired;
+        let stuff = pEff.stuff - tired;
+
+        if (hasTrait(base, 'fireballer')) stuff += 6;
+        if (hasTrait(base, 'control_artist')) ctrl += 8;
+        if (hasTrait(base, 'wild_thing')) ctrl -= 10;
+        if (hasTrait(base, 'slow_starter') && rs.inning <= 2) { ctrl -= 6; stuff -= 6; }
+        if (hasTrait(base, 'closer_mentality') && rs.inning >= 9) { ctrl += 6; stuff += 8; }
+        if (hasTrait(base, 'lefty_specialist') && b.bats === 'L') stuff += 10;
+
+        let eye = bs.eye;
+        let contact = bs.contact;
+        if (hasTrait(b, 'eye_master')) eye += 10;
+        if (hasTrait(b, 'free_swinger')) contact -= 8;
+        if (hasTrait(b, 'lefty_killer') && base.throws === 'L') contact += 8;
+
+        const pitch = generatePitchProfile(base, stuff);
+
+        const ps = { control: ctrl, stuff };
+        let skill = (contact - 50) / 250 - (ps.stuff - 50) / 300;
+        if (hasTrait(base, 'strikeout_king')) skill -= 0.04;
+
         const inZone = R() < 0.45 + (ps.control - 50) / 250;
         let kind;
         if (inZone) {
@@ -115,13 +190,18 @@
           else if (R() > 0.82 + skill) kind = 'STRIKE_SWING';
           else kind = R() < 0.35 ? 'FOUL' : 'IN_PLAY';
         } else {
-          if (R() >= 0.30 - (bs.eye - 50) / 200) kind = 'BALL';
+          if (R() >= 0.30 - (eye - 50) / 200) kind = 'BALL';
           else if (R() > 0.55 + skill) kind = 'STRIKE_SWING';
           else kind = R() < 0.6 ? 'FOUL' : 'IN_PLAY';
         }
-        k.emit('PITCH_RESULT', { kind, batterId: b.id, batter: b.name, pitcherId: base.id, pitcher: base.name });
+        k.emit('PITCH_RESULT', {
+          kind,
+          ...pitch,
+          batterId: b.id, batter: b.name,
+          pitcherId: base.id, pitcher: base.name,
+        });
         if (kind === 'IN_PLAY') {
-          const batted = resolveBattedBall(b, ps);
+          const batted = resolveBattedBall(b, { ...bs, contact, eye }, base, ps);
           k.emit('BATTED', { ...batted, batterId: b.id, batter: b.name });
         }
       });
