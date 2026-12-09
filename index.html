@@ -37,9 +37,7 @@
 
 <!-- 主役：大型フィールドビュー -->
 <div class="stadium-stage" id="stadiumStage">
-  <!-- 左上：シンプル点数表示（頭文字＋◯-◯） -->
   <div class="mini-score-hud" id="miniScoreHud"></div>
-
   <div class="play-banner" id="playBanner">プレイボール！</div>
   <div class="pitch-hud" id="pitchHud">
     <span class="pitch-type" id="pitchTypeLbl">---</span>
@@ -147,24 +145,13 @@
   <span class="speech-text" id="speechText">プレイボール！</span>
 </div>
 
-<!-- チーム選択＆試合操作パネル -->
-<div class="card">
-  <div class="team-select-row">
-    <label>ビジター(先攻)
-      <select id="selAway"></select>
-    </label>
-    <span>vs</span>
-    <label>ホーム(後攻)
-      <select id="selHome"></select>
-    </label>
-    <button class="main" id="bNew">この対戦で新規試合</button>
-  </div>
+<!-- 試合操作バー（試合中に使うボタンだけスッキリ配置） -->
+<div class="card ctrl-bar">
   <div class="row">
-    <label>seed <input type="number" id="seed" value="1"></label>
     <button id="bPitch">1球</button>
     <button id="bAtBat">1打席</button>
     <button id="bGame">1試合</button>
-    <button id="bAuto">自動再生</button>
+    <button class="main" id="bAuto">自動再生</button>
     <label class="speed-lbl">速度
       <select id="autoSpeed">
         <option value="850" selected>標準(1x)</option>
@@ -174,44 +161,84 @@
   </div>
 </div>
 
-<!-- ボックススコア＆控え・ドラフト候補一覧 -->
+<!-- 新設：ライブ打順＆ブルペン（試合中の選手名がひと目で分かる） -->
+<div class="live-roster-grid">
+  <section class="card live-box">
+    <div class="live-head">
+      <span class="live-title" id="liveOrderTitle">打順（攻撃中）</span>
+    </div>
+    <ul class="live-list" id="liveOrderList"></ul>
+  </section>
+
+  <section class="card live-box">
+    <div class="live-head">
+      <span class="live-title" id="liveBullpenTitle">登板＆ブルペン</span>
+    </div>
+    <ul class="live-list" id="liveBullpenList"></ul>
+    <div class="live-subhead" id="liveBenchTitle">攻撃側 控え野手</div>
+    <ul class="live-list compact" id="liveBenchList"></ul>
+  </section>
+</div>
+
+<!-- 試合中は折りたたみ：対戦チーム変更・新規試合 -->
 <div class="card">
-  <div class="tabs" role="tablist">
-    <button class="tab-btn active" data-tab="away" role="tab" id="tabLblAway">ビジター成績</button>
-    <button class="tab-btn" data-tab="home" role="tab" id="tabLblHome">ホーム成績</button>
-    <button class="tab-btn" data-tab="def-away" role="tab" id="tabDefAway">ビジター名鑑(30名)</button>
-    <button class="tab-btn" data-tab="def-home" role="tab" id="tabDefHome">ホーム名鑑(30名)</button>
-    <button class="tab-btn" data-tab="draft" role="tab" id="tabDraft">ドラフト候補(170名)</button>
-  </div>
+  <details>
+    <summary>対戦チーム変更・新規試合・seed設定</summary>
+    <div class="team-select-row mt-8">
+      <label>ビジター(先攻)
+        <select id="selAway"></select>
+      </label>
+      <span>vs</span>
+      <label>ホーム(後攻)
+        <select id="selHome"></select>
+      </label>
+      <label>seed <input type="number" id="seed" value="1"></label>
+      <button class="main" id="bNew">この対戦で新規試合</button>
+    </div>
+  </details>
+</div>
 
-  <div class="tab-pane active" id="pane-away">
-    <div class="box-title">打撃成績</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="batAway"></table></div>
-    <div class="box-title">投手成績（防御率・奪三振率）</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="pitAway"></table></div>
-  </div>
+<!-- 試合中は折りたたみ：詳細成績・全30名名鑑・ドラフト候補 -->
+<div class="card">
+  <details>
+    <summary>詳細成績・全30名名鑑・ドラフト候補(170名)</summary>
+    <div class="tabs mt-8" role="tablist">
+      <button class="tab-btn active" data-tab="away" role="tab" id="tabLblAway">ビジター成績</button>
+      <button class="tab-btn" data-tab="home" role="tab" id="tabLblHome">ホーム成績</button>
+      <button class="tab-btn" data-tab="def-away" role="tab" id="tabDefAway">ビジター名鑑(30名)</button>
+      <button class="tab-btn" data-tab="def-home" role="tab" id="tabDefHome">ホーム名鑑(30名)</button>
+      <button class="tab-btn" data-tab="draft" role="tab" id="tabDraft">ドラフト候補(170名)</button>
+    </div>
 
-  <div class="tab-pane" id="pane-home">
-    <div class="box-title">打撃成績</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="batHome"></table></div>
-    <div class="box-title">投手成績（防御率・奪三振率）</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="pitHome"></table></div>
-  </div>
+    <div class="tab-pane active" id="pane-away">
+      <div class="box-title">打撃成績</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="batAway"></table></div>
+      <div class="box-title">投手成績（防御率・奪三振率）</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="pitAway"></table></div>
+    </div>
 
-  <div class="tab-pane" id="pane-def-away">
-    <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="defTblAway"></table></div>
-  </div>
+    <div class="tab-pane" id="pane-home">
+      <div class="box-title">打撃成績</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="batHome"></table></div>
+      <div class="box-title">投手成績（防御率・奪三振率）</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="pitHome"></table></div>
+    </div>
 
-  <div class="tab-pane" id="pane-def-home">
-    <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="defTblHome"></table></div>
-  </div>
+    <div class="tab-pane" id="pane-def-away">
+      <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="defTblAway"></table></div>
+    </div>
 
-  <div class="tab-pane" id="pane-draft">
-    <div class="box-title">ドラフト候補プール（上位50名抜粋・全170名登録済）</div>
-    <div class="tbl-wrap"><table class="box-tbl" id="draftTbl"></table></div>
-  </div>
+    <div class="tab-pane" id="pane-def-home">
+      <div class="box-title">全30名ロースター（ランク・調子・特能・守備走力）</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="defTblHome"></table></div>
+    </div>
+
+    <div class="tab-pane" id="pane-draft">
+      <div class="box-title">ドラフト候補プール（上位50名抜粋・全170名登録済）</div>
+      <div class="tbl-wrap"><table class="box-tbl" id="draftTbl"></table></div>
+    </div>
+  </details>
 </div>
 
 <!-- カスタムチームJSON追加 -->
@@ -241,14 +268,17 @@
 
 <!-- 検証ツール＆試合後成長ログ -->
 <div class="card">
-  <div class="row">
-    <button id="bBulk">100試合シミュ</button>
-    <button id="bBulk1000">1000試合ベンチマーク</button>
-    <button id="bRepro">再現テスト</button>
-    <button id="bSaveRepro">途中セーブ再現テスト</button>
-    <button id="bBadSave">不正データ耐性テスト</button>
-    <button id="bScenario">状況別テスト(12種)</button>
-  </div>
+  <details>
+    <summary>検証ツール・試合後成長ログ</summary>
+    <div class="row mt-8">
+      <button id="bBulk">100試合シミュ</button>
+      <button id="bBulk1000">1000試合ベンチマーク</button>
+      <button id="bRepro">再現テスト</button>
+      <button id="bSaveRepro">途中セーブ再現テスト</button>
+      <button id="bBadSave">不正データ耐性テスト</button>
+      <button id="bScenario">状況別テスト(12種)</button>
+    </div>
+  </details>
   <pre id="out"></pre>
 </div>
 
