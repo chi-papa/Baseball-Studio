@@ -155,6 +155,41 @@
         appendCell(home, String(r.hits.home), 'hits');
       };
 
+      // 左上シンプル点数表示（頭文字＋◯-◯）
+      const renderMiniScore = () => {
+        const el = $('miniScoreHud');
+        if (!el) return;
+        const ro = k.get('roster');
+        const aName = ro.teams.away.name || '先';
+        const hName = ro.teams.home.name || '後';
+        const aInit = Array.from(aName)[0] || '先';
+        const hInit = Array.from(hName)[0] || '後';
+
+        el.replaceChildren();
+
+        const aTag = document.createElement('span');
+        aTag.className = 'ms-init';
+        aTag.style.background = ro.teams.away.color || '#2563eb';
+        aTag.textContent = aInit;
+
+        const aNum = document.createElement('span');
+        aNum.textContent = String(r.score.away);
+
+        const sep = document.createElement('span');
+        sep.className = 'ms-sep';
+        sep.textContent = '-';
+
+        const hNum = document.createElement('span');
+        hNum.textContent = String(r.score.home);
+
+        const hTag = document.createElement('span');
+        hTag.className = 'ms-init';
+        hTag.style.background = ro.teams.home.color || '#dc2626';
+        hTag.textContent = hInit;
+
+        el.append(aTag, aNum, sep, hNum, hTag);
+      };
+
       const buildTable = (tbl, headers, rows) => {
         if (!tbl) return;
         tbl.replaceChildren();
@@ -271,7 +306,6 @@
         }
       };
 
-      // フィールド上の選手名をもう一回り大きく（12 -> 14）
       const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
@@ -925,14 +959,16 @@
         animRaf = requestAnimationFrame(step);
       };
 
-      // 左下(AWAY)・右下(HOME)カード：投手は名前の上にK・下に防御率のみ／打者は打率とHR数のみ
-      const renderSideCard = (prefix, role, player, teamColor, st) => {
+      const renderSideCard = (prefix, role, player, teamObj, orderLabel, st) => {
+        const badgeEl = $(`${prefix}TeamBadge`);
         const lblEl = $(`${prefix}RoleLbl`);
         const kEl = $(`${prefix}PitcherK`);
         const nameEl = $(`${prefix}ActorName`);
         const statsEl = $(`${prefix}ActorStats`);
         const spriteEl = $(`${prefix}Sprite`);
         if (!nameEl) return;
+
+        if (badgeEl) badgeEl.textContent = `${orderLabel} ${teamObj.name}`;
 
         if (role === 'pitcher') {
           const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
@@ -953,11 +989,12 @@
           nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
           if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本`;
         }
-        k.assets.renderActor(spriteEl, player, teamColor);
+        k.assets.renderActor(spriteEl, player, teamObj.color);
       };
 
       const render = () => {
         renderLineScore();
+        renderMiniScore();
         renderTables();
 
         for (const btn of playBtns) btn.disabled = r.over;
@@ -995,11 +1032,11 @@
         const m = matchup(k);
 
         if (r.half === 'top') {
-          renderSideCard('away', 'batter', m.batter, ro.teams.away.color, st);
-          renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home.color, st);
+          renderSideCard('away', 'batter', m.batter, ro.teams.away, '先攻', st);
+          renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home, '後攻', st);
         } else {
-          renderSideCard('away', 'pitcher', m.pitcher, ro.teams.away.color, st);
-          renderSideCard('home', 'batter', m.batter, ro.teams.home.color, st);
+          renderSideCard('away', 'pitcher', m.pitcher, ro.teams.away, '先攻', st);
+          renderSideCard('home', 'batter', m.batter, ro.teams.home, '後攻', st);
         }
 
         $('speechSpeaker').textContent = k.dialogue.last.speaker;
