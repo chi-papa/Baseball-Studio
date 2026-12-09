@@ -271,7 +271,7 @@
         }
       };
 
-      // フィールド上の選手テキストをひと回り大きく（名前12 / サブ9）＋絶好調オーラ
+      // フィールド上の選手名をもう一回り大きく（12 -> 14）
       const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
@@ -300,12 +300,12 @@
         icon.setAttribute('height', '24');
         g.appendChild(icon);
 
-        const plateW = Math.max(60, badgeText.length * 9.8 + 12);
+        const plateW = Math.max(68, badgeText.length * 11.4 + 14);
         const plate = document.createElementNS(ns, 'rect');
         plate.setAttribute('x', (-plateW / 2).toFixed(1));
         plate.setAttribute('y', '4');
         plate.setAttribute('width', plateW.toFixed(1));
-        plate.setAttribute('height', subText ? '27' : '17');
+        plate.setAttribute('height', subText ? '30' : '20');
         plate.setAttribute('rx', '4');
         plate.setAttribute('fill', 'rgba(15, 23, 42, 0.88)');
         plate.setAttribute('stroke', isHot ? 'rgba(250,204,21,0.6)' : 'rgba(255,255,255,0.26)');
@@ -314,10 +314,10 @@
 
         const txt = document.createElementNS(ns, 'text');
         txt.setAttribute('x', '0');
-        txt.setAttribute('y', '16');
+        txt.setAttribute('y', '18');
         txt.setAttribute('text-anchor', 'middle');
         txt.setAttribute('fill', '#f8fafc');
-        txt.setAttribute('font-size', '12');
+        txt.setAttribute('font-size', '14');
         txt.setAttribute('font-weight', '700');
         txt.textContent = badgeText;
         g.appendChild(txt);
@@ -325,10 +325,10 @@
         if (subText) {
           const sub = document.createElementNS(ns, 'text');
           sub.setAttribute('x', '0');
-          sub.setAttribute('y', '27');
+          sub.setAttribute('y', '30');
           sub.setAttribute('text-anchor', 'middle');
           sub.setAttribute('fill', '#fbbf24');
-          sub.setAttribute('font-size', '9');
+          sub.setAttribute('font-size', '9.5');
           sub.setAttribute('font-family', 'ui-monospace, monospace');
           sub.textContent = subText;
           g.appendChild(sub);
@@ -411,7 +411,6 @@
         return { fielderNodes, offColor, defColor };
       };
 
-      // 瞬間エフェクト生成（衝撃波・捕球キラキラ・砂煙・三振K!!）
       const spawnBurstFx = (x, y, color, radius = 26, count = 8) => {
         const layer = $('actionFxLayer');
         if (!layer) return;
@@ -506,7 +505,6 @@
         requestAnimationFrame(anim);
       };
 
-      // 走者の個性（俊足＝速ステップ＆高バウンス／鈍足＝重めストライド）
       const sampleBasePath = (startBase, endBase, t, style = 'normal') => {
         const steps = endBase - startBase;
         if (steps <= 0) return BASE_PATH[startBase];
@@ -589,7 +587,6 @@
         if (stage) stage.classList.remove('hr-shake');
       };
 
-      // 黄色丸エリア（外野スタンド上部 y=36 付近）に集中表示するHR演出
       const triggerHomeRunFx = (hx) => {
         clearHrFx();
         const fxLayer = $('hrFxLayer');
@@ -803,7 +800,6 @@
             const pt = Math.min(1, elapsed / pitchMs);
             const cur = cubic(pStart, c1, c2, pEnd, pt);
 
-            // 投手の踏み込みモーション
             if (pitcherNode) {
               const stepY = Math.sin(Math.min(1, pt * 2.2) * Math.PI) * 5;
               pitcherNode.el.setAttribute('transform', `translate(${pitcherNode.x.toFixed(1)}, ${(pitcherNode.y + stepY).toFixed(1)})`);
@@ -834,7 +830,6 @@
                 bLayer.appendChild(createFieldPlayerNode(
                   276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing', b.condition === 2
                 ));
-                // インパクト衝撃波エフェクト
                 spawnBurstFx(300, 358, isHomer ? '#fde047' : '#ffffff', isHomer ? 42 : 22, isHomer ? 12 : 7);
               }
               spawnRunningActors();
@@ -853,7 +848,6 @@
             const postElapsed = elapsed - pitchMs;
             const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
 
-            // 走者を個性に応じたリズムで走らせ、足元に砂煙を出す
             const emitDust = (now - lastDustMs) > 130 && runT < 0.95;
             if (emitDust) lastDustMs = now;
             for (const ra of runnerActors) {
@@ -879,7 +873,6 @@
               shadow.setAttribute('cx', bx.toFixed(1));
               shadow.setAttribute('cy', (groundY + 3).toFixed(1));
 
-              // 野手の個性に応じた追球モーション（守備職人は鋭く、エラー癖はややブレ）
               if (chaseNode && chaseTarget) {
                 const isGold = hasTrait(chaseNode.player, 'gold_glove');
                 const isClumsy = hasTrait(chaseNode.player, 'error_prone');
@@ -932,26 +925,33 @@
         animRaf = requestAnimationFrame(step);
       };
 
+      // 左下(AWAY)・右下(HOME)カード：投手は名前の上にK・下に防御率のみ／打者は打率とHR数のみ
       const renderSideCard = (prefix, role, player, teamColor, st) => {
         const lblEl = $(`${prefix}RoleLbl`);
+        const kEl = $(`${prefix}PitcherK`);
         const nameEl = $(`${prefix}ActorName`);
         const statsEl = $(`${prefix}ActorStats`);
-        const metaEl = $(`${prefix}ActorMeta`);
         const spriteEl = $(`${prefix}Sprite`);
         if (!nameEl) return;
 
         if (role === 'pitcher') {
           const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
           if (lblEl) { lblEl.textContent = '投手'; lblEl.className = 'lbl pit'; }
-          nameEl.textContent = `${player.name} [${player.rank || 'B'}] ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `防${fmtEra(pStat.r, pStat.outs)} / 奪三${fmtK9(pStat.so, pStat.outs)} (${pStat.pitches}球)`;
-          if (metaEl) metaEl.textContent = `威${player.stats.stuff} 制${player.stats.control} / ${fmtTraits(player.traits)}`;
+          if (kEl) {
+            kEl.textContent = `K ${pStat.so}`;
+            kEl.style.display = 'block';
+          }
+          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)}`;
         } else {
           const bStat = st.batters[player.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
           if (lblEl) { lblEl.textContent = '打者'; lblEl.className = 'lbl bat'; }
-          nameEl.textContent = `${player.name} [${POS_LABEL[player.pos]}/${player.rank || 'B'}] ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `率${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}点`;
-          if (metaEl) metaEl.textContent = `ミ${player.stats.contact} パ${player.stats.power} 走${player.stats.speed}`;
+          if (kEl) {
+            kEl.textContent = '';
+            kEl.style.display = 'none';
+          }
+          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本`;
         }
         k.assets.renderActor(spriteEl, player, teamColor);
       };
