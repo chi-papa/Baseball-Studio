@@ -24,13 +24,11 @@
       let lastPlay = { text: 'プレイボール！', style: '' };
       let lastPitchHud = { type: '---', speed: '---' };
 
-      // アニメーション用の一時スナップショット
       let prePlaySnap = null;
       let pendingPitch = null;
       let pendingBatted = null;
       let pendingAtBat = null;
 
-      // 観客ドット生成（HR時に跳ねるよう初期座標を保持）
       const crowdDots = [];
       const crowdGroup = $('crowdDots');
       if (crowdGroup && !crowdGroup.childNodes.length) {
@@ -64,7 +62,6 @@
         RF:   { x: 444, y: 146 },
       };
 
-      // 走塁ウェイポイント（0:ホーム, 1:一塁, 2:二塁, 3:三塁, 4:ホーム生還）
       const BASE_PATH = [
         { x: 294, y: 362 },
         { x: 408, y: 282 },
@@ -88,7 +85,6 @@
         'シュート':       '#f472b6',
       };
 
-      // タブ切替
       const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
       const panes = {
         away: $('pane-away'),
@@ -380,7 +376,7 @@
         if (overrideState && overrideState.batter) {
           const b = overrideState.batter;
           const bNode = createFieldPlayerNode(
-            282, 362, offColor, 'batter',
+            276, 362, offColor, 'batter',
             b.name, `走${b.stats.speed} ${fmtCond(b.condition)}`,
             overrideState.swingPose ? 'swing' : 'idle'
           );
@@ -388,7 +384,7 @@
         } else if (!r.over) {
           const m = matchup(k);
           const bNode = createFieldPlayerNode(
-            282, 362, offColor, 'batter',
+            276, 362, offColor, 'batter',
             m.batter.name, `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
             'idle'
           );
@@ -397,7 +393,6 @@
         return { fielderNodes, offColor, defColor };
       };
 
-      // ベース沿いの複数塁移動座標を計算（startBase -> endBase）
       const sampleBasePath = (startBase, endBase, t) => {
         const steps = endBase - startBase;
         if (steps <= 0) return BASE_PATH[startBase];
@@ -406,7 +401,6 @@
         const localT = scaled - seg;
         const p0 = BASE_PATH[startBase + seg];
         const p1 = BASE_PATH[startBase + seg + 1];
-        // 走行時の軽い上下バウンス
         const bob = Math.abs(Math.sin(t * steps * Math.PI * 5)) * 4.5;
         return {
           x: p0.x + (p1.x - p0.x) * localT,
@@ -414,7 +408,6 @@
         };
       };
 
-      // どの走者がどの塁からどの塁へ走るかを算出
       const buildRunnerAnimations = (snap, result) => {
         if (!snap || !result) return [];
         const anims = [];
@@ -460,7 +453,6 @@
         return anims;
       };
 
-      // ホームラン時の外野席エフェクト（花火・フラッシュ・観客ウェーブ・文字）
       const clearHrFx = () => {
         if (hrFxRaf) cancelAnimationFrame(hrFxRaf);
         hrFxRaf = null;
@@ -538,7 +530,6 @@
           const elapsed = now - t0;
           const p = Math.min(1, elapsed / totalMs);
 
-          // 外野席フラッシュ＆観客ジャンプ
           if (stand) {
             const flash = Math.sin(elapsed * 0.025) > 0;
             stand.setAttribute('fill', p < 0.85 ? (flash ? '#473619' : '#2e3f52') : '#243240');
@@ -548,7 +539,6 @@
             c.el.setAttribute('y', (c.y - jump).toFixed(1));
           }
 
-          // 花火パーティクル更新
           for (const pt of particles) {
             const local = (elapsed - pt.delay) / 850;
             if (local <= 0 || local >= 1) {
@@ -568,7 +558,6 @@
             }
           }
 
-          // HOME RUN!! テキスト演出
           const scale = p < 0.2 ? (0.6 + (p / 0.2) * 0.5) : 1.1;
           const txtAlpha = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
           bannerTxt.setAttribute('opacity', txtAlpha.toFixed(2));
@@ -583,7 +572,6 @@
         hrFxRaf = requestAnimationFrame(tick);
       };
 
-      // メインの丁寧な投球→打球＆野手追球＆走塁→送球／HR演出シーケンス
       const playSequence = (pitchInfo, battedInfo, atBatInfo, snap) => {
         if (animRaf) cancelAnimationFrame(animRaf);
         clearHrFx();
@@ -600,22 +588,19 @@
         ball.setAttribute('opacity', '1');
         shadow.setAttribute('opacity', '1');
 
-        // 変化球の軌道パラメータ
-        const pStart = { x: 300, y: 272 };
-        const pEnd = {
-          x: 300 + (pitchInfo.curveDx || 0) * 0.42,
-          y: 360 + (pitchInfo.dropDy || 0) * 0.25,
-        };
-        // 3次ベジェ制御点：前半は直球らしく進み、後半でグッと曲がる・落ちる
-        const c1 = { x: 300 - (pitchInfo.curveDx || 0) * 0.22, y: 304 };
-        const c2 = { x: 300 + (pitchInfo.curveDx || 0) * 0.95, y: 336 + (pitchInfo.dropDy || 0) * 0.55 };
+        // ベースちょい手前でクイッと曲がるシャープな軌道
+        const dx = pitchInfo.curveDx || 0;
+        const dy = pitchInfo.dropDy || 0;
+        const pStart = { x: 300, y: 274 };
+        const pEnd = { x: 300 + dx, y: 360 + dy * 0.18 };
+        const c1 = { x: 300, y: 318 };
+        const c2 = { x: 300 + dx * 0.12, y: 348 + dy * 0.08 };
 
         const pitchColor = PITCH_COLORS[pitchInfo.pitchType] || '#38bdf8';
         pitchTrail.setAttribute('stroke', pitchColor);
 
-        // 球速に応じた投球時間（緩急の体感）
-        const spd = pitchInfo.speedKmh || 142;
-        const pitchMs = Math.round(Math.max(320, Math.min(540, 620 - (spd - 105) * 4.2)));
+        const spd = pitchInfo.speedKmh || 148;
+        const pitchMs = Math.round(Math.max(300, Math.min(520, 610 - (spd - 108) * 4.4)));
 
         const hasHit = Boolean(battedInfo && typeof battedInfo.tx === 'number');
         const isHomer = battedInfo?.trajectory === 'homer';
@@ -626,21 +611,17 @@
         const throwMs = (hasHit && !isHomer) ? 520 : 0;
         const totalMs = pitchMs + hitMs + throwMs;
 
-        // 開始時の盤面（打席前スナップショット）で野手・走者・打者を配置
         const { fielderNodes, offColor } = renderFieldActors(snap ? { ...snap, swingPose: false } : null);
         const runnerAnims = buildRunnerAnimations(snap, atBatInfo?.result);
 
-        // 走る選手ノードを事前生成（打球・四球フェーズで動かす）
         const runnerActors = [];
         const runnersLayer = $('runnersLayer');
 
-        // 担当野手の移動先を計算
         const chasePos = battedInfo?.zone && fielderNodes[battedInfo.zone] ? battedInfo.zone : null;
         const chaseNode = chasePos ? fielderNodes[chasePos] : null;
         let chaseTarget = null;
         if (chaseNode && hasHit) {
           if (isHomer) {
-            // ホームラン時はフェンス手前まで追いかけて見上げる
             chaseTarget = {
               x: chaseNode.x + (battedInfo.tx - chaseNode.x) * 0.45,
               y: Math.max(76, chaseNode.y - 34),
@@ -650,7 +631,6 @@
           }
         }
 
-        // 送球先（ゴロアウトは一塁、併殺は二塁経由一塁、ヒットは二塁へ返球）
         const throwTarget = battedInfo?.result === 'groundout'
           ? { x: 406, y: 280 }
           : (battedInfo?.result === 'doubleplay'
@@ -685,27 +665,25 @@
           const elapsed = now - t0;
 
           if (elapsed <= pitchMs) {
-            // Phase 1: 変化球アニメーション
             const pt = Math.min(1, elapsed / pitchMs);
             const cur = cubic(pStart, c1, c2, pEnd, pt);
 
-            // トレイルを現在地点までサンプリングして曲線表示
-            const segs = 12;
+            const segs = 14;
             let dStr = `M ${pStart.x.toFixed(1)} ${pStart.y.toFixed(1)}`;
             for (let i = 1; i <= segs; i++) {
               const sp = cubic(pStart, c1, c2, pEnd, (pt * i) / segs);
               dStr += ` L ${sp.x.toFixed(1)} ${sp.y.toFixed(1)}`;
             }
             pitchTrail.setAttribute('d', dStr);
-            pitchTrail.setAttribute('opacity', '0.92');
+            pitchTrail.setAttribute('opacity', '0.9');
 
-            // 落ちる球は後半でボールが影に近づく立体感
-            const dropLift = Math.max(2, (1 - pt) * 7 + (pitchInfo.dropDy || 0) * 0.12 * (1 - pt));
+            // 落ちる球はベース直前でストンと沈む
+            const lateDrop = pt > 0.7 ? ((pt - 0.7) / 0.3) * dy * 0.25 : 0;
+            const dropLift = Math.max(1, (1 - pt) * 5 - lateDrop);
             ball.setAttribute('transform', `translate(${cur.x.toFixed(1)}, ${(cur.y - dropLift).toFixed(1)})`);
             shadow.setAttribute('cx', cur.x.toFixed(1));
             shadow.setAttribute('cy', (cur.y + 4).toFixed(1));
           } else if (hasHit || isWalk) {
-            // Phase 2 & 3 へ移行した瞬間にスイング＆走塁アクター生成
             if (!swingTriggered) {
               swingTriggered = true;
               if (snap && hasHit) {
@@ -713,7 +691,7 @@
                 bLayer.replaceChildren();
                 const b = snap.batter;
                 bLayer.appendChild(createFieldPlayerNode(
-                  282, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing'
+                  276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing'
                 ));
               }
               spawnRunningActors();
@@ -726,21 +704,18 @@
               }
             }
 
-            // 投球トレイルをフェードアウト
             const fadeP = Math.max(0, 1 - (elapsed - pitchMs) / 260);
             pitchTrail.setAttribute('opacity', fadeP.toFixed(2));
 
             const postElapsed = elapsed - pitchMs;
             const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
 
-            // 走者をベース沿いに走らせる
             for (const ra of runnerActors) {
               const pos = sampleBasePath(ra.from, ra.to, runT);
               ra.el.setAttribute('transform', `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
             }
 
             if (hasHit && postElapsed <= hitMs) {
-              // Phase 2: 打球飛行 ＋ 担当野手の追球
               const ht = Math.min(1, postElapsed / hitMs);
               const inv = 1 - ht;
               const ctrlX = (300 + battedInfo.tx) / 2;
@@ -751,7 +726,6 @@
               const by = inv*inv*360 + 2*inv*ht*ctrlY + ht*ht*battedInfo.ty;
               const groundY = 360 + (battedInfo.ty - 360) * ht;
 
-              // フライ/HRは空中でボールを少し大きく見せる
               const ballScale = battedInfo.trajectory === 'grounder' ? 1 : (1 + Math.sin(ht * Math.PI) * (isHomer ? 0.65 : 0.35));
               ballTrail.setAttribute('opacity', Math.min(0.95, ht * 1.4).toFixed(2));
               ball.setAttribute('transform', `translate(${bx.toFixed(1)}, ${by.toFixed(1)}) scale(${ballScale.toFixed(2)})`);
@@ -765,13 +739,11 @@
                 chaseNode.el.setAttribute('transform', `translate(${fx.toFixed(1)}, ${fy.toFixed(1)})`);
               }
 
-              // ホームラン着弾の瞬間に外野席エフェクト発火
               if (isHomer && ht >= 0.92 && !hrTriggered) {
                 hrTriggered = true;
                 triggerHomeRunFx(battedInfo.tx, battedInfo.ty);
               }
             } else if (hasHit && throwMs > 0) {
-              // Phase 3: 野手からの送球・返球
               const tt = Math.min(1, (postElapsed - hitMs) / throwMs);
               if (throwTarget) {
                 const sx = battedInfo.tx, sy = battedInfo.ty;
@@ -791,7 +763,6 @@
             animRaf = requestAnimationFrame(step);
           } else {
             animRaf = null;
-            // 完了後、最新の正規盤面（走者・守備位置）にスッと整列
             renderFieldActors(null);
             throwTrail.setAttribute('opacity', '0');
           }
@@ -825,7 +796,6 @@
         banner.textContent = lastPlay.text;
         banner.className = 'play-banner' + (lastPlay.style ? ` ${lastPlay.style}` : '');
 
-        // スピードガン＆球種HUD
         const ptEl = $('pitchTypeLbl');
         const psEl = $('pitchSpeedVal');
         if (ptEl) ptEl.textContent = lastPitchHud.type;
@@ -841,7 +811,6 @@
         const def = off === 'away' ? 'home' : 'away';
         const m = matchup(k);
 
-        // 投手カード（防御率・奪三振率を表示）
         const pStat = st.pitchers[m.pitcher.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
         $('curPitcher').textContent = `${m.pitcher.name} [${m.pitcher.rank || 'B'}] ${fmtCond(m.pitcher.condition)}（${pStat.pitches}球）`;
         const pStatsEl = $('curPitcherStats');
@@ -851,7 +820,6 @@
         $('curPitcherMeta').textContent = `${m.pitcher.age}歳 / 球威${m.pitcher.stats.stuff} 制球${m.pitcher.stats.control} / 特能:${fmtTraits(m.pitcher.traits)}`;
         k.assets.renderActor($('pitcherSprite'), m.pitcher, ro.teams[def].color);
 
-        // 打者カード（打率・本塁打・打点を表示）
         const bStat = st.batters[m.batter.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
         $('curBatter').textContent = `${m.batter.name} [${POS_LABEL[m.batter.pos]}/${m.batter.rank || 'B'}] ${fmtCond(m.batter.condition)}`;
         const bStatsEl = $('curBatterStats');
@@ -890,7 +858,7 @@
         pendingPitch = {
           kind: ev.kind,
           pitchType: ev.pitchType || 'ストレート',
-          speedKmh: ev.speedKmh || 142,
+          speedKmh: ev.speedKmh || 148,
           curveDx: ev.curveDx || 0,
           dropDy: ev.dropDy || 0,
         };
@@ -899,7 +867,7 @@
           speed: pendingPitch.speedKmh,
         };
         lastPlay = {
-          text: `${pendingPitch.pitchType} ${pendingPitch.speedKmh}km/h — ${PITCH_LABEL[ev.kind] || ev.kind}`,
+          text: `${PITCH_LABEL[ev.kind] || ev.kind}`,
           style: '',
         };
       });
