@@ -10,7 +10,7 @@
 <body>
 <h1>
   <span>⚾ Baseball Microkernel</span>
-  <span class="subtitle">6球団180名＋ドラフト170名・調子＆成長対応版</span>
+  <span class="subtitle">6球団180名＋ドラフト170名・演出＆成績強化版</span>
 </h1>
 
 <!-- 上部HUD：イニングスコア＋BSO -->
@@ -38,6 +38,10 @@
 <!-- 主役：大型フィールドビュー -->
 <div class="stadium-stage" id="stadiumStage">
   <div class="play-banner" id="playBanner">プレイボール！</div>
+  <div class="pitch-hud" id="pitchHud">
+    <span class="pitch-type" id="pitchTypeLbl">---</span>
+    <span class="pitch-speed"><strong id="pitchSpeedVal">---</strong><small>km/h</small></span>
+  </div>
   <img id="fieldBgImg" class="field-bg-img pixel-art" alt="">
   <svg class="stadium-svg" id="fieldSvg" viewBox="0 0 600 412" aria-label="野球場フィールド全体">
     <defs>
@@ -50,9 +54,10 @@
       </clipPath>
     </defs>
 
-    <rect width="600" height="412" fill="#1b262c"/>
-    <path d="M 18 148 Q 300 -18 582 148 L 556 170 Q 300 32 44 170 Z" fill="#2b3a42" stroke="#475569" stroke-width="2"/>
-    <g id="crowdDots" opacity="0.75"></g>
+    <rect width="600" height="412" fill="#131c24"/>
+    <path id="standArc" d="M 18 148 Q 300 -18 582 148 L 556 170 Q 300 32 44 170 Z" fill="#243240" stroke="#475569" stroke-width="2"/>
+    <g id="crowdDots" opacity="0.82"></g>
+    <g id="hrFxLayer"></g>
 
     <path d="M 38 156 Q 300 10 562 156 L 348 392 L 252 392 Z" fill="#255833"/>
     <path d="M 46 154 Q 300 16 554 154 L 300 374 Z" fill="#a8763e"/>
@@ -86,10 +91,12 @@
     <g id="batterLayer"></g>
 
     <g id="trajectoryLayer">
+      <path id="pitchTrail" d="" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" opacity="0"/>
       <path id="ballTrail" d="" fill="none" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 4" opacity="0"/>
+      <path id="throwTrail" d="" fill="none" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 3" opacity="0"/>
       <circle id="ballShadow" cx="-50" cy="-50" r="4" fill="rgba(0,0,0,0.45)" opacity="0"/>
       <g id="ballActor" transform="translate(-50,-50)" opacity="0">
-        <circle cx="0" cy="0" r="4.5" fill="#ffffff" stroke="#111827" stroke-width="1.2"/>
+        <circle cx="0" cy="0" r="4.8" fill="#ffffff" stroke="#111827" stroke-width="1.2"/>
         <path d="M -2 -3 Q 0 0 -2 3 M 2 -3 Q 0 0 2 3" fill="none" stroke="#dc2626" stroke-width="1"/>
       </g>
     </g>
@@ -101,14 +108,16 @@
   <div class="actor-card">
     <div class="sprite-slot" id="pitcherSprite"></div>
     <div class="actor-info">
-      <div><span class="lbl">投手</span><strong id="curPitcher">-</strong></div>
+      <div><span class="lbl pit">投手</span><strong id="curPitcher">-</strong></div>
+      <div class="actor-stats" id="curPitcherStats">防御率 -.-- / 奪三振率 -.--</div>
       <div class="actor-meta" id="curPitcherMeta">-</div>
     </div>
   </div>
   <div class="actor-card">
     <div class="sprite-slot" id="batterSprite"></div>
     <div class="actor-info">
-      <div><span class="lbl">打者</span><strong id="curBatter">-</strong></div>
+      <div><span class="lbl bat">打者</span><strong id="curBatter">-</strong></div>
+      <div class="actor-stats" id="curBatterStats">打率 .--- / 0本 / 0打点</div>
       <div class="actor-meta" id="curBatterMeta">-</div>
     </div>
   </div>
@@ -138,8 +147,8 @@
     <button id="bAuto">自動再生</button>
     <label class="speed-lbl">速度
       <select id="autoSpeed">
-        <option value="750" selected>標準(1x)</option>
-        <option value="320">高速(2.5x)</option>
+        <option value="850" selected>標準(1x)</option>
+        <option value="420">高速(2x)</option>
       </select>
     </label>
   </div>
@@ -158,14 +167,14 @@
   <div class="tab-pane active" id="pane-away">
     <div class="box-title">打撃成績</div>
     <div class="tbl-wrap"><table class="box-tbl" id="batAway"></table></div>
-    <div class="box-title">投手成績</div>
+    <div class="box-title">投手成績（防御率・奪三振率）</div>
     <div class="tbl-wrap"><table class="box-tbl" id="pitAway"></table></div>
   </div>
 
   <div class="tab-pane" id="pane-home">
     <div class="box-title">打撃成績</div>
     <div class="tbl-wrap"><table class="box-tbl" id="batHome"></table></div>
-    <div class="box-title">投手成績</div>
+    <div class="box-title">投手成績（防御率・奪三振率）</div>
     <div class="tbl-wrap"><table class="box-tbl" id="pitHome"></table></div>
   </div>
 
