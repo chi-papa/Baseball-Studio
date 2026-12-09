@@ -2,7 +2,7 @@
   'use strict';
 
   const {
-    isObj, FIELD_POSITIONS, POS_LABEL, PERSONALITY_LABEL,
+    isObj, FIELD_POSITIONS, POS_LABEL,
     CONDITION_ICON, TRAIT_LABEL,
     LABEL, PITCH_LABEL, calcDefenseRating, getFieldersMap, matchup,
   } = window.BMK;
@@ -20,38 +20,58 @@
       const playBtns = [$('bPitch'), $('bAtBat'), $('bGame'), $('bAuto')];
 
       let animRaf = null;
+      let hrFxRaf = null;
       let lastPlay = { text: 'プレイボール！', style: '' };
-      let pendingAnim = null;
+      let lastPitchHud = { type: '---', speed: '---' };
 
+      // アニメーション用の一時スナップショット
+      let prePlaySnap = null;
+      let pendingPitch = null;
+      let pendingBatted = null;
+      let pendingAtBat = null;
+
+      // 観客ドット生成（HR時に跳ねるよう初期座標を保持）
+      const crowdDots = [];
       const crowdGroup = $('crowdDots');
       if (crowdGroup && !crowdGroup.childNodes.length) {
         const crowdColors = ['#f87171', '#60a5fa', '#facc15', '#e2e8f0', '#4ade80'];
-        for (let i = 0; i < 65; i++) {
-          const t = (i + 0.5) / 65;
-          const cx = 36 + t * 528;
+        for (let i = 0; i < 72; i++) {
+          const t = (i + 0.5) / 72;
+          const cx = 34 + t * 532;
           const arch = Math.sin(t * Math.PI) * 145;
           const cy = 152 - arch + ((i * 7) % 14);
           const dot = document.createElementNS(ns, 'rect');
           dot.setAttribute('x', cx.toFixed(1));
           dot.setAttribute('y', cy.toFixed(1));
-          dot.setAttribute('width', '4');
-          dot.setAttribute('height', '4');
+          dot.setAttribute('width', '4.2');
+          dot.setAttribute('height', '4.2');
+          dot.setAttribute('rx', '1');
           dot.setAttribute('fill', crowdColors[i % crowdColors.length]);
           crowdGroup.appendChild(dot);
+          crowdDots.push({ el: dot, x: cx, y: cy, phase: i * 0.45 });
         }
       }
 
       const POS_COORDS = {
-        P:  { x: 300, y: 274 },
-        C:  { x: 300, y: 386 },
+        P:    { x: 300, y: 274 },
+        C:    { x: 300, y: 386 },
         '1B': { x: 404, y: 266 },
         '2B': { x: 348, y: 214 },
         '3B': { x: 196, y: 266 },
-        SS: { x: 252, y: 214 },
-        LF: { x: 156, y: 146 },
-        CF: { x: 300, y: 108 },
-        RF: { x: 444, y: 146 },
+        SS:   { x: 252, y: 214 },
+        LF:   { x: 156, y: 146 },
+        CF:   { x: 300, y: 108 },
+        RF:   { x: 444, y: 146 },
       };
+
+      // 走塁ウェイポイント（0:ホーム, 1:一塁, 2:二塁, 3:三塁, 4:ホーム生還）
+      const BASE_PATH = [
+        { x: 294, y: 362 },
+        { x: 408, y: 282 },
+        { x: 300, y: 194 },
+        { x: 192, y: 282 },
+        { x: 300, y: 364 },
+      ];
 
       const BASE_COORDS = [
         { x: 416, y: 280 },
@@ -59,6 +79,16 @@
         { x: 184, y: 280 },
       ];
 
+      const PITCH_COLORS = {
+        'ストレート':     '#e0f2fe',
+        'スライダー':     '#38bdf8',
+        'カーブ':         '#c084fc',
+        'フォーク':       '#34d399',
+        'チェンジアップ': '#fb923c',
+        'シュート':       '#f472b6',
+      };
+
+      // タブ切替
       const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
       const panes = {
         away: $('pane-away'),
@@ -79,6 +109,16 @@
 
       const fmtCond = (c) => CONDITION_ICON[c ?? 0] || 'ー';
       const fmtTraits = (arr) => (arr && arr.length) ? arr.map((t) => TRAIT_LABEL[t] || t).join('・') : '-';
+      const fmtAvg = (h, ab) => (ab ? (h / ab).toFixed(3).replace(/^0/, '') : '.---');
+      const fmtIp = (outs) => `${Math.floor(outs / 3)}.${outs % 3}`;
+      const fmtEra = (rRuns, outs) => {
+        if (!outs) return rRuns > 0 ? '99.99' : '-.--';
+        return ((rRuns * 27) / outs).toFixed(2);
+      };
+      const fmtK9 = (so, outs) => {
+        if (!outs) return '-.--';
+        return ((so * 27) / outs).toFixed(2);
+      };
 
       const setLamps = (els, count) => {
         for (let i = 0; i < els.length; i++) els[i].classList.toggle('on', i < count);
@@ -118,9 +158,6 @@
         appendCell(home, String(r.score.home), 'total');
         appendCell(home, String(r.hits.home), 'hits');
       };
-
-      const fmtAvg = (h, ab) => (ab ? (h / ab).toFixed(3).replace(/^0/, '') : '.---');
-      const fmtIp = (outs) => `${Math.floor(outs / 3)}.${outs % 3}`;
 
       const buildTable = (tbl, headers, rows) => {
         if (!tbl) return;
@@ -172,21 +209,29 @@
           const batRows = tm.lineup.map((pid) => {
             const p = ro.players[pid];
             const d = st.batters[pid] || { pa: 0, ab: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 };
-            return [{ pos: p.pos, name: `${p.name} ${fmtCond(p.condition)}` }, d.pa, d.ab, d.h, d.hr, d.rbi, d.bb, d.so, fmtAvg(d.h, d.ab)];
+            return [
+              { pos: p.pos, name: `${p.name} ${fmtCond(p.condition)}` },
+              fmtAvg(d.h, d.ab), d.hr, d.rbi, d.h, d.ab, d.bb, d.so,
+            ];
           });
-          buildTable($(batId), ['選手/調子', '打席', '打数', '安打', '本', '打点', '四球', '三振', '打率'], batRows);
+          buildTable($(batId), ['選手/調子', '打率', '本塁打', '打点', '安打', '打数', '四球', '三振'], batRows);
 
           const pitIds = st.pitcherOrder[team].length ? st.pitcherOrder[team] : [tm.pitcher];
           const pitRows = pitIds.map((pid) => {
             const p = ro.players[pid];
             const d = st.pitchers[pid] || { outs: 0, pitches: 0, h: 0, bb: 0, so: 0, r: 0 };
-            return [{ pos: 'P', name: `${p.name} ${fmtCond(p.condition)}` }, fmtIp(d.outs), d.pitches, d.h, d.so, d.bb, d.r];
+            return [
+              { pos: 'P', name: `${p.name} ${fmtCond(p.condition)}` },
+              fmtEra(d.r, d.outs),
+              fmtK9(d.so, d.outs),
+              fmtIp(d.outs),
+              d.pitches, d.h, d.so, d.bb, d.r,
+            ];
           });
-          buildTable($(pitId), ['投手/調子', '回', '球数', '被安', '奪三', '与四', '失点'], pitRows);
+          buildTable($(pitId), ['投手/調子', '防御率', '奪三振率', '回', '球数', '被安', '奪三', '与四', '失点'], pitRows);
 
-          // 全30名名鑑（スタメン＋控え＋ローテ＋ブルペン）
           const seen = new Set();
-          const allIds = [...tm.lineup, ...tm.bench, ...tm.rotation, ...tm.bullpen].filter((id) => {
+          const allIds = [...tm.lineup, ...(tm.bench || []), ...(tm.rotation || []), ...(tm.bullpen || [])].filter((id) => {
             if (seen.has(id)) return false;
             seen.add(id);
             return true;
@@ -198,7 +243,7 @@
               : `ミ${p.stats.contact}/パ${p.stats.power}`;
             return [
               { pos: p.pos, name: `${p.name}(${p.age})` },
-              `${p.rank || 'B'}/${p.roleDetail}`,
+              `${p.rank || 'B'}/${p.roleDetail || '-'}`,
               fmtCond(p.condition),
               mainStat,
               `守${calcDefenseRating(p, p.pos)}/走${p.stats.speed}`,
@@ -208,7 +253,6 @@
           buildTable($(defId), ['位置/選手', '格/枠', '調子', '主要能力', '守備/走力', '特殊能力'], defRows);
         }
 
-        // ドラフト候補プール（初回のみ上位50名を描画）
         const draftTbl = $('draftTbl');
         const pool = window.BMK.DRAFT_POOL || [];
         if (draftTbl && !draftTbl.childNodes.length && pool.length) {
@@ -233,7 +277,7 @@
 
       const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle') => {
         const g = document.createElementNS(ns, 'g');
-        g.setAttribute('transform', `translate(${x}, ${y})`);
+        g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
 
         const sh = document.createElementNS(ns, 'ellipse');
         sh.setAttribute('cx', '0'); sh.setAttribute('cy', '2');
@@ -255,8 +299,8 @@
         plate.setAttribute('width', plateW.toFixed(1));
         plate.setAttribute('height', subText ? '21' : '12');
         plate.setAttribute('rx', '3');
-        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.82)');
-        plate.setAttribute('stroke', 'rgba(255,255,255,0.2)');
+        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.84)');
+        plate.setAttribute('stroke', 'rgba(255,255,255,0.22)');
         plate.setAttribute('stroke-width', '0.7');
         g.appendChild(plate);
 
@@ -284,9 +328,9 @@
         return g;
       };
 
-      const renderFieldActors = (highlightZone = null, swingPose = false) => {
+      const renderFieldActors = (overrideState = null) => {
         const ro = k.get('roster');
-        const off = r.half === 'top' ? 'away' : 'home';
+        const off = overrideState ? overrideState.off : (r.half === 'top' ? 'away' : 'home');
         const def = off === 'away' ? 'home' : 'away';
         const offColor = ro.teams[off].color;
         const defColor = ro.teams[def].color;
@@ -294,28 +338,29 @@
         const fieldersLayer = $('fieldersLayer');
         fieldersLayer.replaceChildren();
         const fielders = getFieldersMap(k, def);
+        const fielderNodes = {};
         for (const pos of FIELD_POSITIONS) {
           const p = fielders[pos];
           const coord = POS_COORDS[pos];
           if (!p || !coord) continue;
-          const dx = highlightZone === pos ? (pos.includes('L') ? 8 : (pos.includes('R') ? -8 : 0)) : 0;
-          const dy = highlightZone === pos ? -6 : 0;
           const totalDef = calcDefenseRating(p, pos);
           const node = createFieldPlayerNode(
-            coord.x + dx,
-            coord.y + dy,
+            coord.x,
+            coord.y,
             defColor,
             pos === 'P' ? 'pitcher' : 'fielder',
             `${POS_LABEL[pos]} ${p.name}`,
             `守${totalDef} ${fmtCond(p.condition)}`
           );
           fieldersLayer.appendChild(node);
+          fielderNodes[pos] = { el: node, x: coord.x, y: coord.y };
         }
 
         const runnersLayer = $('runnersLayer');
         runnersLayer.replaceChildren();
+        const basesSrc = overrideState ? overrideState.bases : r.bases;
         for (let i = 0; i < 3; i++) {
-          const runObj = r.bases[i];
+          const runObj = basesSrc[i];
           if (!runObj) continue;
           const p = ro.players[runObj.id];
           const bc = BASE_COORDS[i];
@@ -332,77 +377,423 @@
 
         const batterLayer = $('batterLayer');
         batterLayer.replaceChildren();
-        if (!r.over) {
+        if (overrideState && overrideState.batter) {
+          const b = overrideState.batter;
+          const bNode = createFieldPlayerNode(
+            282, 362, offColor, 'batter',
+            b.name, `走${b.stats.speed} ${fmtCond(b.condition)}`,
+            overrideState.swingPose ? 'swing' : 'idle'
+          );
+          batterLayer.appendChild(bNode);
+        } else if (!r.over) {
           const m = matchup(k);
           const bNode = createFieldPlayerNode(
-            282,
-            362,
-            offColor,
-            'batter',
-            m.batter.name,
-            `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
-            swingPose ? 'swing' : 'idle'
+            282, 362, offColor, 'batter',
+            m.batter.name, `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
+            'idle'
           );
           batterLayer.appendChild(bNode);
         }
+        return { fielderNodes, offColor, defColor };
       };
 
-      const playBallAnimation = (anim) => {
+      // ベース沿いの複数塁移動座標を計算（startBase -> endBase）
+      const sampleBasePath = (startBase, endBase, t) => {
+        const steps = endBase - startBase;
+        if (steps <= 0) return BASE_PATH[startBase];
+        const scaled = Math.min(steps, Math.max(0, t * steps));
+        const seg = Math.min(steps - 1, Math.floor(scaled));
+        const localT = scaled - seg;
+        const p0 = BASE_PATH[startBase + seg];
+        const p1 = BASE_PATH[startBase + seg + 1];
+        // 走行時の軽い上下バウンス
+        const bob = Math.abs(Math.sin(t * steps * Math.PI * 5)) * 4.5;
+        return {
+          x: p0.x + (p1.x - p0.x) * localT,
+          y: p0.y + (p1.y - p0.y) * localT - bob,
+        };
+      };
+
+      // どの走者がどの塁からどの塁へ走るかを算出
+      const buildRunnerAnimations = (snap, result) => {
+        if (!snap || !result) return [];
+        const anims = [];
+        const b = snap.batter;
+        const bases = snap.bases;
+
+        const addRunner = (name, from, to) => {
+          if (to > from) anims.push({ name, from, to });
+        };
+
+        if (result === 'homer') {
+          if (bases[2]) addRunner(bases[2].name, 3, 4);
+          if (bases[1]) addRunner(bases[1].name, 2, 4);
+          if (bases[0]) addRunner(bases[0].name, 1, 4);
+          addRunner(b.name, 0, 4);
+        } else if (result === 'triple') {
+          if (bases[2]) addRunner(bases[2].name, 3, 4);
+          if (bases[1]) addRunner(bases[1].name, 2, 4);
+          if (bases[0]) addRunner(bases[0].name, 1, 4);
+          addRunner(b.name, 0, 3);
+        } else if (result === 'double') {
+          if (bases[2]) addRunner(bases[2].name, 3, 4);
+          if (bases[1]) addRunner(bases[1].name, 2, 4);
+          if (bases[0]) addRunner(bases[0].name, 1, 3);
+          addRunner(b.name, 0, 2);
+        } else if (result === 'single') {
+          if (bases[2]) addRunner(bases[2].name, 3, 4);
+          if (bases[1]) addRunner(bases[1].name, 2, 4);
+          if (bases[0]) addRunner(bases[0].name, 1, 2);
+          addRunner(b.name, 0, 1);
+        } else if (result === 'walk') {
+          if (bases[0] && bases[1] && bases[2]) addRunner(bases[2].name, 3, 4);
+          if (bases[0] && bases[1]) addRunner(bases[1].name, 2, 3);
+          if (bases[0]) addRunner(bases[0].name, 1, 2);
+          addRunner(b.name, 0, 1);
+        } else if (result === 'sacfly') {
+          if (bases[2]) addRunner(bases[2].name, 3, 4);
+          addRunner(b.name, 0, 1);
+        } else if (result === 'groundout' || result === 'doubleplay') {
+          if (bases[0]) addRunner(bases[0].name, 1, 2);
+          addRunner(b.name, 0, 1);
+        }
+        return anims;
+      };
+
+      // ホームラン時の外野席エフェクト（花火・フラッシュ・観客ウェーブ・文字）
+      const clearHrFx = () => {
+        if (hrFxRaf) cancelAnimationFrame(hrFxRaf);
+        hrFxRaf = null;
+        const fxLayer = $('hrFxLayer');
+        if (fxLayer) fxLayer.replaceChildren();
+        const stand = $('standArc');
+        if (stand) stand.setAttribute('fill', '#243240');
+        for (const c of crowdDots) c.el.setAttribute('y', c.y.toFixed(1));
+        const stage = $('stadiumStage');
+        if (stage) stage.classList.remove('hr-shake');
+      };
+
+      const triggerHomeRunFx = (hx, hy) => {
+        clearHrFx();
+        const fxLayer = $('hrFxLayer');
+        const stand = $('standArc');
+        const stage = $('stadiumStage');
+        if (!fxLayer) return;
+
+        if (stage) {
+          stage.classList.remove('hr-shake');
+          void stage.offsetWidth;
+          stage.classList.add('hr-shake');
+        }
+
+        const bursts = [
+          { cx: hx, cy: Math.max(24, hy), delay: 0, color: '#fde047' },
+          { cx: Math.max(70, hx - 70), cy: Math.max(26, hy + 18), delay: 140, color: '#38bdf8' },
+          { cx: Math.min(530, hx + 70), cy: Math.max(26, hy + 18), delay: 220, color: '#f472b6' },
+        ];
+
+        const particles = [];
+        for (const b of bursts) {
+          const ring = document.createElementNS(ns, 'circle');
+          ring.setAttribute('cx', b.cx.toFixed(1));
+          ring.setAttribute('cy', b.cy.toFixed(1));
+          ring.setAttribute('r', '2');
+          ring.setAttribute('fill', 'none');
+          ring.setAttribute('stroke', b.color);
+          ring.setAttribute('stroke-width', '2.5');
+          fxLayer.appendChild(ring);
+          particles.push({ kind: 'ring', el: ring, ...b });
+
+          for (let i = 0; i < 14; i++) {
+            const ang = (Math.PI * 2 * i) / 14;
+            const spd = 22 + (i % 3) * 14;
+            const spark = document.createElementNS(ns, 'circle');
+            spark.setAttribute('cx', b.cx.toFixed(1));
+            spark.setAttribute('cy', b.cy.toFixed(1));
+            spark.setAttribute('r', '2.8');
+            spark.setAttribute('fill', i % 2 === 0 ? b.color : '#ffffff');
+            fxLayer.appendChild(spark);
+            particles.push({ kind: 'spark', el: spark, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, ...b });
+          }
+        }
+
+        const bannerTxt = document.createElementNS(ns, 'text');
+        bannerTxt.setAttribute('x', '300');
+        bannerTxt.setAttribute('y', '76');
+        bannerTxt.setAttribute('text-anchor', 'middle');
+        bannerTxt.setAttribute('fill', '#fde047');
+        bannerTxt.setAttribute('stroke', '#78350f');
+        bannerTxt.setAttribute('stroke-width', '3.5');
+        bannerTxt.setAttribute('paint-order', 'stroke');
+        bannerTxt.setAttribute('font-size', '28');
+        bannerTxt.setAttribute('font-weight', '900');
+        bannerTxt.setAttribute('letter-spacing', '2');
+        bannerTxt.textContent = 'HOME RUN!!';
+        fxLayer.appendChild(bannerTxt);
+
+        const t0 = performance.now();
+        const totalMs = 1550;
+
+        const tick = (now) => {
+          const elapsed = now - t0;
+          const p = Math.min(1, elapsed / totalMs);
+
+          // 外野席フラッシュ＆観客ジャンプ
+          if (stand) {
+            const flash = Math.sin(elapsed * 0.025) > 0;
+            stand.setAttribute('fill', p < 0.85 ? (flash ? '#473619' : '#2e3f52') : '#243240');
+          }
+          for (const c of crowdDots) {
+            const jump = p < 0.9 ? Math.abs(Math.sin(elapsed * 0.018 + c.phase)) * 7 : 0;
+            c.el.setAttribute('y', (c.y - jump).toFixed(1));
+          }
+
+          // 花火パーティクル更新
+          for (const pt of particles) {
+            const local = (elapsed - pt.delay) / 850;
+            if (local <= 0 || local >= 1) {
+              pt.el.setAttribute('opacity', '0');
+              continue;
+            }
+            const ease = 1 - Math.pow(1 - local, 3);
+            const alpha = (1 - local).toFixed(2);
+            pt.el.setAttribute('opacity', alpha);
+            if (pt.kind === 'ring') {
+              pt.el.setAttribute('r', (4 + ease * 42).toFixed(1));
+            } else {
+              const px = pt.cx + pt.vx * ease;
+              const py = pt.cy + pt.vy * ease + local * local * 18;
+              pt.el.setAttribute('cx', px.toFixed(1));
+              pt.el.setAttribute('cy', py.toFixed(1));
+            }
+          }
+
+          // HOME RUN!! テキスト演出
+          const scale = p < 0.2 ? (0.6 + (p / 0.2) * 0.5) : 1.1;
+          const txtAlpha = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+          bannerTxt.setAttribute('opacity', txtAlpha.toFixed(2));
+          bannerTxt.setAttribute('transform', `translate(300, 76) scale(${scale.toFixed(2)}) translate(-300, -76)`);
+
+          if (p < 1) {
+            hrFxRaf = requestAnimationFrame(tick);
+          } else {
+            clearHrFx();
+          }
+        };
+        hrFxRaf = requestAnimationFrame(tick);
+      };
+
+      // メインの丁寧な投球→打球＆野手追球＆走塁→送球／HR演出シーケンス
+      const playSequence = (pitchInfo, battedInfo, atBatInfo, snap) => {
         if (animRaf) cancelAnimationFrame(animRaf);
-        const trail = $('ballTrail');
+        clearHrFx();
+
+        const pitchTrail = $('pitchTrail');
+        const ballTrail = $('ballTrail');
+        const throwTrail = $('throwTrail');
         const ball = $('ballActor');
         const shadow = $('ballShadow');
 
-        const pitchStart = { x: 300, y: 272 };
-        const homePos = { x: 300, y: 360 };
-        const hasHit = anim && typeof anim.tx === 'number' && typeof anim.ty === 'number';
-        const duration = hasHit ? 680 : 320;
-        const t0 = performance.now();
-
-        trail.setAttribute('opacity', '0');
+        pitchTrail.setAttribute('opacity', '0');
+        ballTrail.setAttribute('opacity', '0');
+        throwTrail.setAttribute('opacity', '0');
         ball.setAttribute('opacity', '1');
         shadow.setAttribute('opacity', '1');
 
-        if (hasHit) {
-          const ctrlX = (homePos.x + anim.tx) / 2;
-          const arcLift = anim.trajectory === 'grounder' ? 0 : (anim.trajectory === 'homer' ? 115 : 58);
-          const ctrlY = Math.min(homePos.y, anim.ty) - arcLift;
-          trail.setAttribute('d', `M ${homePos.x} ${homePos.y} Q ${ctrlX} ${ctrlY} ${anim.tx} ${anim.ty}`);
-          trail.setAttribute('stroke', anim.trajectory === 'homer' ? '#fde047' : (anim.isOut ? '#fca5a5' : '#60a5fa'));
+        // 変化球の軌道パラメータ
+        const pStart = { x: 300, y: 272 };
+        const pEnd = {
+          x: 300 + (pitchInfo.curveDx || 0) * 0.42,
+          y: 360 + (pitchInfo.dropDy || 0) * 0.25,
+        };
+        // 3次ベジェ制御点：前半は直球らしく進み、後半でグッと曲がる・落ちる
+        const c1 = { x: 300 - (pitchInfo.curveDx || 0) * 0.22, y: 304 };
+        const c2 = { x: 300 + (pitchInfo.curveDx || 0) * 0.95, y: 336 + (pitchInfo.dropDy || 0) * 0.55 };
+
+        const pitchColor = PITCH_COLORS[pitchInfo.pitchType] || '#38bdf8';
+        pitchTrail.setAttribute('stroke', pitchColor);
+
+        // 球速に応じた投球時間（緩急の体感）
+        const spd = pitchInfo.speedKmh || 142;
+        const pitchMs = Math.round(Math.max(320, Math.min(540, 620 - (spd - 105) * 4.2)));
+
+        const hasHit = Boolean(battedInfo && typeof battedInfo.tx === 'number');
+        const isHomer = battedInfo?.trajectory === 'homer';
+        const isOut = battedInfo && ['groundout', 'flyout', 'doubleplay', 'sacfly'].includes(battedInfo.result);
+        const isWalk = atBatInfo?.result === 'walk';
+
+        const hitMs = hasHit ? (isHomer ? 1050 : (battedInfo.trajectory === 'grounder' ? 700 : 880)) : (isWalk ? 650 : 0);
+        const throwMs = (hasHit && !isHomer) ? 520 : 0;
+        const totalMs = pitchMs + hitMs + throwMs;
+
+        // 開始時の盤面（打席前スナップショット）で野手・走者・打者を配置
+        const { fielderNodes, offColor } = renderFieldActors(snap ? { ...snap, swingPose: false } : null);
+        const runnerAnims = buildRunnerAnimations(snap, atBatInfo?.result);
+
+        // 走る選手ノードを事前生成（打球・四球フェーズで動かす）
+        const runnerActors = [];
+        const runnersLayer = $('runnersLayer');
+
+        // 担当野手の移動先を計算
+        const chasePos = battedInfo?.zone && fielderNodes[battedInfo.zone] ? battedInfo.zone : null;
+        const chaseNode = chasePos ? fielderNodes[chasePos] : null;
+        let chaseTarget = null;
+        if (chaseNode && hasHit) {
+          if (isHomer) {
+            // ホームラン時はフェンス手前まで追いかけて見上げる
+            chaseTarget = {
+              x: chaseNode.x + (battedInfo.tx - chaseNode.x) * 0.45,
+              y: Math.max(76, chaseNode.y - 34),
+            };
+          } else {
+            chaseTarget = { x: battedInfo.tx, y: battedInfo.ty };
+          }
         }
+
+        // 送球先（ゴロアウトは一塁、併殺は二塁経由一塁、ヒットは二塁へ返球）
+        const throwTarget = battedInfo?.result === 'groundout'
+          ? { x: 406, y: 280 }
+          : (battedInfo?.result === 'doubleplay'
+            ? { x: 300, y: 196 }
+            : (hasHit && !isOut ? { x: 300, y: 204 } : null));
+
+        let swingTriggered = false;
+        let hrTriggered = false;
+        const t0 = performance.now();
+
+        const cubic = (p0, p1, p2, p3, t) => {
+          const u = 1 - t;
+          return {
+            x: u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
+            y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y,
+          };
+        };
+
+        const spawnRunningActors = () => {
+          if (!runnerAnims.length) return;
+          runnersLayer.replaceChildren();
+          if (hasHit || isWalk) $('batterLayer').replaceChildren();
+          for (const ra of runnerAnims) {
+            const p0 = BASE_PATH[ra.from];
+            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'batter', ra.name, '');
+            runnersLayer.appendChild(node);
+            runnerActors.push({ ...ra, el: node });
+          }
+        };
 
         const step = (now) => {
           const elapsed = now - t0;
-          const p = Math.min(1, elapsed / duration);
 
-          if (!hasHit || p < 0.35) {
-            const pt = hasHit ? (p / 0.35) : p;
-            const bx = pitchStart.x + (homePos.x - pitchStart.x) * pt;
-            const by = pitchStart.y + (homePos.y - pitchStart.y) * pt;
-            ball.setAttribute('transform', `translate(${bx.toFixed(1)}, ${by.toFixed(1)})`);
-            shadow.setAttribute('cx', bx.toFixed(1));
-            shadow.setAttribute('cy', (by + 4).toFixed(1));
-          } else {
-            const ht = (p - 0.35) / 0.65;
-            const ctrlX = (homePos.x + anim.tx) / 2;
-            const arcLift = anim.trajectory === 'grounder' ? 0 : (anim.trajectory === 'homer' ? 115 : 58);
-            const ctrlY = Math.min(homePos.y, anim.ty) - arcLift;
+          if (elapsed <= pitchMs) {
+            // Phase 1: 変化球アニメーション
+            const pt = Math.min(1, elapsed / pitchMs);
+            const cur = cubic(pStart, c1, c2, pEnd, pt);
 
-            const inv = 1 - ht;
-            const bx = inv * inv * homePos.x + 2 * inv * ht * ctrlX + ht * ht * anim.tx;
-            const by = inv * inv * homePos.y + 2 * inv * ht * ctrlY + ht * ht * anim.ty;
-            const groundY = homePos.y + (anim.ty - homePos.y) * ht;
+            // トレイルを現在地点までサンプリングして曲線表示
+            const segs = 12;
+            let dStr = `M ${pStart.x.toFixed(1)} ${pStart.y.toFixed(1)}`;
+            for (let i = 1; i <= segs; i++) {
+              const sp = cubic(pStart, c1, c2, pEnd, (pt * i) / segs);
+              dStr += ` L ${sp.x.toFixed(1)} ${sp.y.toFixed(1)}`;
+            }
+            pitchTrail.setAttribute('d', dStr);
+            pitchTrail.setAttribute('opacity', '0.92');
 
-            trail.setAttribute('opacity', Math.min(0.95, ht * 1.4).toFixed(2));
-            ball.setAttribute('transform', `translate(${bx.toFixed(1)}, ${by.toFixed(1)})`);
-            shadow.setAttribute('cx', bx.toFixed(1));
-            shadow.setAttribute('cy', (groundY + 3).toFixed(1));
+            // 落ちる球は後半でボールが影に近づく立体感
+            const dropLift = Math.max(2, (1 - pt) * 7 + (pitchInfo.dropDy || 0) * 0.12 * (1 - pt));
+            ball.setAttribute('transform', `translate(${cur.x.toFixed(1)}, ${(cur.y - dropLift).toFixed(1)})`);
+            shadow.setAttribute('cx', cur.x.toFixed(1));
+            shadow.setAttribute('cy', (cur.y + 4).toFixed(1));
+          } else if (hasHit || isWalk) {
+            // Phase 2 & 3 へ移行した瞬間にスイング＆走塁アクター生成
+            if (!swingTriggered) {
+              swingTriggered = true;
+              if (snap && hasHit) {
+                const bLayer = $('batterLayer');
+                bLayer.replaceChildren();
+                const b = snap.batter;
+                bLayer.appendChild(createFieldPlayerNode(
+                  282, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing'
+                ));
+              }
+              spawnRunningActors();
+              if (hasHit) {
+                const ctrlX = (300 + battedInfo.tx) / 2;
+                const arcLift = battedInfo.trajectory === 'grounder' ? 0 : (isHomer ? 130 : 62);
+                const ctrlY = Math.min(360, battedInfo.ty) - arcLift;
+                ballTrail.setAttribute('d', `M 300 360 Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${battedInfo.tx.toFixed(1)} ${battedInfo.ty.toFixed(1)}`);
+                ballTrail.setAttribute('stroke', isHomer ? '#fde047' : (isOut ? '#fca5a5' : '#38bdf8'));
+              }
+            }
+
+            // 投球トレイルをフェードアウト
+            const fadeP = Math.max(0, 1 - (elapsed - pitchMs) / 260);
+            pitchTrail.setAttribute('opacity', fadeP.toFixed(2));
+
+            const postElapsed = elapsed - pitchMs;
+            const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
+
+            // 走者をベース沿いに走らせる
+            for (const ra of runnerActors) {
+              const pos = sampleBasePath(ra.from, ra.to, runT);
+              ra.el.setAttribute('transform', `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+            }
+
+            if (hasHit && postElapsed <= hitMs) {
+              // Phase 2: 打球飛行 ＋ 担当野手の追球
+              const ht = Math.min(1, postElapsed / hitMs);
+              const inv = 1 - ht;
+              const ctrlX = (300 + battedInfo.tx) / 2;
+              const arcLift = battedInfo.trajectory === 'grounder' ? 0 : (isHomer ? 130 : 62);
+              const ctrlY = Math.min(360, battedInfo.ty) - arcLift;
+
+              const bx = inv*inv*300 + 2*inv*ht*ctrlX + ht*ht*battedInfo.tx;
+              const by = inv*inv*360 + 2*inv*ht*ctrlY + ht*ht*battedInfo.ty;
+              const groundY = 360 + (battedInfo.ty - 360) * ht;
+
+              // フライ/HRは空中でボールを少し大きく見せる
+              const ballScale = battedInfo.trajectory === 'grounder' ? 1 : (1 + Math.sin(ht * Math.PI) * (isHomer ? 0.65 : 0.35));
+              ballTrail.setAttribute('opacity', Math.min(0.95, ht * 1.4).toFixed(2));
+              ball.setAttribute('transform', `translate(${bx.toFixed(1)}, ${by.toFixed(1)}) scale(${ballScale.toFixed(2)})`);
+              shadow.setAttribute('cx', bx.toFixed(1));
+              shadow.setAttribute('cy', (groundY + 3).toFixed(1));
+
+              if (chaseNode && chaseTarget) {
+                const ease = 1 - Math.pow(1 - ht, 2);
+                const fx = chaseNode.x + (chaseTarget.x - chaseNode.x) * ease;
+                const fy = chaseNode.y + (chaseTarget.y - chaseNode.y) * ease - Math.abs(Math.sin(ht * Math.PI * 6)) * 3.5;
+                chaseNode.el.setAttribute('transform', `translate(${fx.toFixed(1)}, ${fy.toFixed(1)})`);
+              }
+
+              // ホームラン着弾の瞬間に外野席エフェクト発火
+              if (isHomer && ht >= 0.92 && !hrTriggered) {
+                hrTriggered = true;
+                triggerHomeRunFx(battedInfo.tx, battedInfo.ty);
+              }
+            } else if (hasHit && throwMs > 0) {
+              // Phase 3: 野手からの送球・返球
+              const tt = Math.min(1, (postElapsed - hitMs) / throwMs);
+              if (throwTarget) {
+                const sx = battedInfo.tx, sy = battedInfo.ty;
+                const ex = throwTarget.x, ey = throwTarget.y;
+                const tx = sx + (ex - sx) * tt;
+                const ty = sy + (ey - sy) * tt - Math.sin(tt * Math.PI) * 18;
+                throwTrail.setAttribute('d', `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${tx.toFixed(1)} ${ty.toFixed(1)}`);
+                throwTrail.setAttribute('opacity', '0.9');
+                ball.setAttribute('transform', `translate(${tx.toFixed(1)}, ${ty.toFixed(1)})`);
+                shadow.setAttribute('cx', tx.toFixed(1));
+                shadow.setAttribute('cy', (sy + (ey - sy) * tt + 3).toFixed(1));
+              }
+            }
           }
 
-          if (p < 1) {
+          if (elapsed < totalMs) {
             animRaf = requestAnimationFrame(step);
           } else {
             animRaf = null;
+            // 完了後、最新の正規盤面（走者・守備位置）にスッと整列
+            renderFieldActors(null);
+            throwTrail.setAttribute('opacity', '0');
           }
         };
 
@@ -434,45 +825,97 @@
         banner.textContent = lastPlay.text;
         banner.className = 'play-banner' + (lastPlay.style ? ` ${lastPlay.style}` : '');
 
+        // スピードガン＆球種HUD
+        const ptEl = $('pitchTypeLbl');
+        const psEl = $('pitchSpeedVal');
+        if (ptEl) ptEl.textContent = lastPitchHud.type;
+        if (psEl) psEl.textContent = String(lastPitchHud.speed);
+
         setLamps(lampsB, r.over ? 0 : r.balls);
         setLamps(lampsS, r.over ? 0 : r.strikes);
         setLamps(lampsO, r.over ? 0 : r.outs);
 
         const ro = k.get('roster');
+        const st = k.get('stats');
         const off = r.half === 'top' ? 'away' : 'home';
         const def = off === 'away' ? 'home' : 'away';
         const m = matchup(k);
-        const pn = k.get('stats').pitches[m.pitcher.id] || 0;
 
-        $('curPitcher').textContent = `${m.pitcher.name} [${m.pitcher.rank || 'B'}] ${fmtCond(m.pitcher.condition)}（${pn}球）`;
+        // 投手カード（防御率・奪三振率を表示）
+        const pStat = st.pitchers[m.pitcher.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
+        $('curPitcher').textContent = `${m.pitcher.name} [${m.pitcher.rank || 'B'}] ${fmtCond(m.pitcher.condition)}（${pStat.pitches}球）`;
+        const pStatsEl = $('curPitcherStats');
+        if (pStatsEl) {
+          pStatsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)} / 奪三振率 ${fmtK9(pStat.so, pStat.outs)}（${pStat.so}奪三振）`;
+        }
         $('curPitcherMeta').textContent = `${m.pitcher.age}歳 / 球威${m.pitcher.stats.stuff} 制球${m.pitcher.stats.control} / 特能:${fmtTraits(m.pitcher.traits)}`;
         k.assets.renderActor($('pitcherSprite'), m.pitcher, ro.teams[def].color);
 
+        // 打者カード（打率・本塁打・打点を表示）
+        const bStat = st.batters[m.batter.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
         $('curBatter').textContent = `${m.batter.name} [${POS_LABEL[m.batter.pos]}/${m.batter.rank || 'B'}] ${fmtCond(m.batter.condition)}`;
+        const bStatsEl = $('curBatterStats');
+        if (bStatsEl) {
+          bStatsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}打点（${bStat.ab}打数${bStat.h}安打）`;
+        }
         $('curBatterMeta').textContent = `${m.batter.age}歳 / ミ${m.batter.stats.contact} パ${m.batter.stats.power} 走${m.batter.stats.speed} / 特能:${fmtTraits(m.batter.traits)}`;
         k.assets.renderActor($('batterSprite'), m.batter, ro.teams[off].color);
 
         $('speechSpeaker').textContent = k.dialogue.last.speaker;
         $('speechText').textContent = k.dialogue.last.text;
 
-        renderFieldActors(pendingAnim?.zone || null, Boolean(pendingAnim?.tx));
-        if (pendingAnim) {
-          playBallAnimation(pendingAnim);
-          pendingAnim = null;
+        if (pendingPitch) {
+          const pInfo = pendingPitch;
+          const bInfo = pendingBatted;
+          const aInfo = pendingAtBat;
+          const snap = prePlaySnap;
+          pendingPitch = null;
+          pendingBatted = null;
+          pendingAtBat = null;
+          prePlaySnap = null;
+          playSequence(pInfo, bInfo, aInfo, snap);
+        } else {
+          renderFieldActors(null);
         }
       };
 
-      k.on('PITCH_RESULT', ({ kind }) => {
-        lastPlay = { text: PITCH_LABEL[kind] || kind, style: '' };
-        if (kind !== 'IN_PLAY') pendingAnim = { tx: null, ty: null };
+      k.on('PITCH_RESULT', (ev) => {
+        const off = r.half === 'top' ? 'away' : 'home';
+        const m = matchup(k);
+        prePlaySnap = {
+          off,
+          bases: r.bases.map((b) => (b ? { ...b } : null)),
+          batter: m.batter,
+        };
+        pendingPitch = {
+          kind: ev.kind,
+          pitchType: ev.pitchType || 'ストレート',
+          speedKmh: ev.speedKmh || 142,
+          curveDx: ev.curveDx || 0,
+          dropDy: ev.dropDy || 0,
+        };
+        lastPitchHud = {
+          type: pendingPitch.pitchType,
+          speed: pendingPitch.speedKmh,
+        };
+        lastPlay = {
+          text: `${pendingPitch.pitchType} ${pendingPitch.speedKmh}km/h — ${PITCH_LABEL[ev.kind] || ev.kind}`,
+          style: '',
+        };
       });
 
       k.on('BATTED', (ev) => {
-        const isOut = ev.result === 'groundout' || ev.result === 'flyout' || ev.result === 'doubleplay' || ev.result === 'sacfly';
-        pendingAnim = { tx: ev.tx, ty: ev.ty, trajectory: ev.trajectory, zone: ev.zone, isOut };
+        pendingBatted = {
+          result: ev.result,
+          zone: ev.zone,
+          trajectory: ev.trajectory,
+          tx: ev.tx,
+          ty: ev.ty,
+        };
       });
 
       k.on('AT_BAT_END', ({ batter, result, zone }) => {
+        pendingAtBat = { batter, result, zone };
         const posTxt = zone ? `（${POS_LABEL[zone]}方向）` : '';
         const style = result === 'homer' ? 'hr' : (['single', 'double', 'triple'].includes(result) ? 'hit' : 'out');
         lastPlay = { text: `${batter}：${LABEL[result]}${posTxt}`, style };
@@ -500,9 +943,15 @@
       });
 
       k.on('STATE_RESTORED', () => {
+        if (animRaf) cancelAnimationFrame(animRaf);
+        clearHrFx();
         lastPlay = { text: r.over ? '試合終了（復元）' : 'セーブデータ復元完了', style: '' };
-        pendingAnim = null;
+        pendingPitch = null;
+        pendingBatted = null;
+        pendingAtBat = null;
+        $('pitchTrail').setAttribute('opacity', '0');
         $('ballTrail').setAttribute('opacity', '0');
+        $('throwTrail').setAttribute('opacity', '0');
         $('ballActor').setAttribute('opacity', '0');
         $('ballShadow').setAttribute('opacity', '0');
         render();
