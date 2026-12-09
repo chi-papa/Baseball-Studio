@@ -35,96 +35,113 @@
   </div>
 </div>
 
-<!-- 主役：大型フィールドビュー -->
-<div class="stadium-stage" id="stadiumStage">
-  <div class="play-banner" id="playBanner">プレイボール！</div>
-  <div class="pitch-hud" id="pitchHud">
-    <span class="pitch-type" id="pitchTypeLbl">---</span>
-    <span class="pitch-speed"><strong id="pitchSpeedVal">---</strong><small>km/h</small></span>
-  </div>
-  <img id="fieldBgImg" class="field-bg-img pixel-art" alt="">
-  <svg class="stadium-svg" id="fieldSvg" viewBox="0 0 600 412" aria-label="野球場フィールド全体">
-    <defs>
-      <pattern id="grassStripe" width="40" height="40" patternUnits="userSpaceOnUse">
-        <rect width="20" height="40" fill="#2d6a3e"/>
-        <rect x="20" width="20" height="40" fill="#327545"/>
-      </pattern>
-      <clipPath id="fairClip">
-        <path d="M 300 368 L 52 152 Q 300 18 548 152 Z"/>
-      </clipPath>
-    </defs>
+<!-- フィールド＋左右脇（左：ビジター／右：ホーム） -->
+<div class="field-arena">
+  <!-- 左脇：ビジター（アウェイ） -->
+  <aside class="side-card away-side" id="awayCard">
+    <div class="side-head">
+      <span class="team-badge away">AWAY</span>
+      <span class="lbl bat" id="awayRoleLbl">打者</span>
+    </div>
+    <div class="side-body">
+      <div class="sprite-slot" id="awaySprite"></div>
+      <div class="actor-info">
+        <strong id="awayActorName">-</strong>
+        <div class="actor-stats" id="awayActorStats">-</div>
+        <div class="actor-meta" id="awayActorMeta">-</div>
+      </div>
+    </div>
+  </aside>
 
-    <rect width="600" height="412" fill="#131c24"/>
-    <path id="standArc" d="M 18 148 Q 300 -18 582 148 L 556 170 Q 300 32 44 170 Z" fill="#243240" stroke="#475569" stroke-width="2"/>
-    <g id="crowdDots" opacity="0.82"></g>
-    <g id="hrFxLayer"></g>
+  <!-- 中央主役：大型フィールドビュー -->
+  <div class="stadium-stage" id="stadiumStage">
+    <div class="play-banner" id="playBanner">プレイボール！</div>
+    <div class="pitch-hud" id="pitchHud">
+      <span class="pitch-type" id="pitchTypeLbl">---</span>
+      <span class="pitch-speed"><strong id="pitchSpeedVal">---</strong><small>km/h</small></span>
+    </div>
+    <img id="fieldBgImg" class="field-bg-img pixel-art" alt="">
+    <svg class="stadium-svg" id="fieldSvg" viewBox="0 0 600 412" aria-label="野球場フィールド全体">
+      <defs>
+        <pattern id="grassStripe" width="40" height="40" patternUnits="userSpaceOnUse">
+          <rect width="20" height="40" fill="#2d6a3e"/>
+          <rect x="20" width="20" height="40" fill="#327545"/>
+        </pattern>
+        <clipPath id="fairClip">
+          <path d="M 300 368 L 52 152 Q 300 18 548 152 Z"/>
+        </clipPath>
+      </defs>
 
-    <path d="M 38 156 Q 300 10 562 156 L 348 392 L 252 392 Z" fill="#255833"/>
-    <path d="M 46 154 Q 300 16 554 154 L 300 374 Z" fill="#a8763e"/>
-    <g clip-path="url(#fairClip)">
-      <rect x="40" y="20" width="520" height="360" fill="url(#grassStripe)"/>
-    </g>
+      <rect width="600" height="412" fill="#131c24"/>
+      <path id="standArc" d="M 18 148 Q 300 -18 582 148 L 556 170 Q 300 32 44 170 Z" fill="#243240" stroke="#475569" stroke-width="2"/>
+      <g id="crowdDots" opacity="0.82"></g>
+      <g id="hrFxLayer"></g>
 
-    <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#1e3a8a" stroke-width="6"/>
-    <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#facc15" stroke-width="1.5" stroke-dasharray="8 6"/>
-
-    <polygon points="300,192 414,284 300,372 186,284" fill="#c18c4d"/>
-    <polygon points="300,214 386,284 300,350 214,284" fill="#2f7041"/>
-
-    <circle cx="300" cy="284" r="16" fill="#c18c4d" stroke="#a67338" stroke-width="1.5"/>
-    <rect x="294" y="282.5" width="12" height="3" fill="#ffffff"/>
-
-    <line x1="300" y1="366" x2="52" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
-    <line x1="300" y1="366" x2="548" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
-
-    <circle cx="300" cy="364" r="24" fill="#c18c4d"/>
-    <rect x="281" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
-    <rect x="309" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
-    <polygon points="300,369 294,363 294,358 306,358 306,363" fill="#ffffff" stroke="#1e293b" stroke-width="1"/>
-
-    <rect id="base2" x="293" y="191" width="14" height="14" transform="rotate(45 300 198)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
-    <rect id="base1" x="399" y="277" width="14" height="14" transform="rotate(45 406 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
-    <rect id="base3" x="187" y="277" width="14" height="14" transform="rotate(45 194 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
-
-    <g id="fieldersLayer"></g>
-    <g id="runnersLayer"></g>
-    <g id="batterLayer"></g>
-
-    <g id="trajectoryLayer">
-      <path id="pitchTrail" d="" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" opacity="0"/>
-      <path id="ballTrail" d="" fill="none" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 4" opacity="0"/>
-      <path id="throwTrail" d="" fill="none" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 3" opacity="0"/>
-      <circle id="ballShadow" cx="-50" cy="-50" r="4" fill="rgba(0,0,0,0.45)" opacity="0"/>
-      <g id="ballActor" transform="translate(-50,-50)" opacity="0">
-        <circle cx="0" cy="0" r="4.8" fill="#ffffff" stroke="#111827" stroke-width="1.2"/>
-        <path d="M -2 -3 Q 0 0 -2 3 M 2 -3 Q 0 0 2 3" fill="none" stroke="#dc2626" stroke-width="1"/>
+      <path d="M 38 156 Q 300 10 562 156 L 348 392 L 252 392 Z" fill="#255833"/>
+      <path d="M 46 154 Q 300 16 554 154 L 300 374 Z" fill="#a8763e"/>
+      <g clip-path="url(#fairClip)">
+        <rect x="40" y="20" width="520" height="360" fill="url(#grassStripe)"/>
       </g>
-    </g>
-  </svg>
+
+      <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#1e3a8a" stroke-width="6"/>
+      <path d="M 46 154 Q 300 16 554 154" fill="none" stroke="#facc15" stroke-width="1.5" stroke-dasharray="8 6"/>
+
+      <polygon points="300,192 414,284 300,372 186,284" fill="#c18c4d"/>
+      <polygon points="300,214 386,284 300,350 214,284" fill="#2f7041"/>
+
+      <circle cx="300" cy="284" r="16" fill="#c18c4d" stroke="#a67338" stroke-width="1.5"/>
+      <rect x="294" y="282.5" width="12" height="3" fill="#ffffff"/>
+
+      <line x1="300" y1="366" x2="52" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
+      <line x1="300" y1="366" x2="548" y2="152" stroke="#ffffff" stroke-width="2" opacity="0.88"/>
+
+      <circle cx="300" cy="364" r="24" fill="#c18c4d"/>
+      <rect x="281" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
+      <rect x="309" y="354" width="10" height="18" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.85"/>
+      <polygon points="300,369 294,363 294,358 306,358 306,363" fill="#ffffff" stroke="#1e293b" stroke-width="1"/>
+
+      <rect id="base2" x="293" y="191" width="14" height="14" transform="rotate(45 300 198)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
+      <rect id="base1" x="399" y="277" width="14" height="14" transform="rotate(45 406 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
+      <rect id="base3" x="187" y="277" width="14" height="14" transform="rotate(45 194 284)" fill="#f8fafc" stroke="#1e293b" stroke-width="1.5"/>
+
+      <g id="fieldersLayer"></g>
+      <g id="runnersLayer"></g>
+      <g id="batterLayer"></g>
+
+      <g id="trajectoryLayer">
+        <path id="pitchTrail" d="" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" opacity="0"/>
+        <path id="ballTrail" d="" fill="none" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 4" opacity="0"/>
+        <path id="throwTrail" d="" fill="none" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 3" opacity="0"/>
+        <circle id="ballShadow" cx="-50" cy="-50" r="4" fill="rgba(0,0,0,0.45)" opacity="0"/>
+        <g id="ballActor" transform="translate(-50,-50)" opacity="0">
+          <circle cx="0" cy="0" r="4.8" fill="#ffffff" stroke="#111827" stroke-width="1.2"/>
+          <path d="M -2 -3 Q 0 0 -2 3 M 2 -3 Q 0 0 2 3" fill="none" stroke="#dc2626" stroke-width="1"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <!-- 右脇：ホーム -->
+  <aside class="side-card home-side" id="homeCard">
+    <div class="side-head">
+      <span class="team-badge home">HOME</span>
+      <span class="lbl pit" id="homeRoleLbl">投手</span>
+    </div>
+    <div class="side-body">
+      <div class="sprite-slot" id="homeSprite"></div>
+      <div class="actor-info">
+        <strong id="homeActorName">-</strong>
+        <div class="actor-stats" id="homeActorStats">-</div>
+        <div class="actor-meta" id="homeActorMeta">-</div>
+      </div>
+    </div>
+  </aside>
 </div>
 
-<!-- 対戦カード＋キャラクター吹き出し -->
-<div class="matchup-bar">
-  <div class="actor-card">
-    <div class="sprite-slot" id="pitcherSprite"></div>
-    <div class="actor-info">
-      <div><span class="lbl pit">投手</span><strong id="curPitcher">-</strong></div>
-      <div class="actor-stats" id="curPitcherStats">防御率 -.-- / 奪三振率 -.--</div>
-      <div class="actor-meta" id="curPitcherMeta">-</div>
-    </div>
-  </div>
-  <div class="actor-card">
-    <div class="sprite-slot" id="batterSprite"></div>
-    <div class="actor-info">
-      <div><span class="lbl bat">打者</span><strong id="curBatter">-</strong></div>
-      <div class="actor-stats" id="curBatterStats">打率 .--- / 0本 / 0打点</div>
-      <div class="actor-meta" id="curBatterMeta">-</div>
-    </div>
-  </div>
-  <div class="speech-box">
-    <span class="speech-speaker" id="speechSpeaker">実況</span>
-    <span class="speech-text" id="speechText">プレイボール！</span>
-  </div>
+<!-- 実況バー -->
+<div class="speech-box">
+  <span class="speech-speaker" id="speechSpeaker">実況</span>
+  <span class="speech-text" id="speechText">プレイボール！</span>
 </div>
 
 <!-- チーム選択＆試合操作パネル -->
