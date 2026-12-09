@@ -133,6 +133,40 @@ h1 {
   height: 100%;
 }
 
+/* 左上：シンプル点数表示（頭文字＋◯-◯） */
+.mini-score-hud {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(11, 17, 26, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+  pointer-events: none;
+  backdrop-filter: blur(2px);
+}
+.mini-score-hud .ms-init {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.mini-score-hud .ms-sep {
+  color: var(--muted);
+  font-weight: 700;
+}
+
 /* 打撃結果バナー */
 .play-banner {
   position: absolute;
@@ -199,7 +233,7 @@ h1 {
   margin-left: 1px;
 }
 
-/* 白丸エリア：フィールド左下（AWAY）・右下（HOME）カード */
+/* フィールド左下（先攻）・右下（後攻）カード */
 .corner-card {
   position: absolute;
   bottom: 6px;
@@ -226,15 +260,20 @@ h1 {
 .team-badge {
   font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.05em;
   padding: 1px 5px;
   border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
 }
 .team-badge.away { background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }
 .team-badge.home { background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
 
 .lbl {
   display: inline-block;
+  flex: 0 0 auto;
   font-size: 9px;
   font-weight: 800;
   padding: 1px 5px;
@@ -423,12 +462,15 @@ pre#out {
 @media (max-width: 640px) {
   body { padding: 4px 4px 24px; }
   .stadium-stage { border-radius: 8px; }
+  .mini-score-hud { top: 5px; left: 5px; padding: 3px 7px; font-size: 12px; gap: 4px; }
+  .mini-score-hud .ms-init { font-size: 9.5px; padding: 0 3px; }
   .play-banner { font-size: 12.5px; padding: 3px 12px; }
   .pitch-type { font-size: 9.5px; }
   .pitch-speed { font-size: 13.5px; }
   .corner-card { width: 37%; padding: 5px 6px; bottom: 4px; }
   .away-corner { left: 4px; }
   .home-corner { right: 4px; }
+  .team-badge { font-size: 8.5px; }
   .sprite-slot { width: 24px; height: 24px; flex: 0 0 24px; }
   .pitcher-k { font-size: 10px; }
   .actor-info strong { font-size: 11.5px; }
