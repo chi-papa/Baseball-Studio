@@ -3,7 +3,7 @@
 
   const {
     isObj, FIELD_POSITIONS, POS_LABEL,
-    CONDITION_ICON, TRAIT_LABEL,
+    CONDITION_ICON, TRAIT_LABEL, hasTrait,
     LABEL, PITCH_LABEL, calcDefenseRating, getFieldersMap, matchup,
   } = window.BMK;
 
@@ -271,14 +271,25 @@
         }
       };
 
-      // フィールド上の選手名テキストを一回り大きく（8.5 -> 10.5）
-      const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle') => {
+      // フィールド上の選手テキストをひと回り大きく（名前12 / サブ9）＋絶好調オーラ
+      const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
 
+        if (isHot) {
+          const aura = document.createElementNS(ns, 'ellipse');
+          aura.setAttribute('cx', '0'); aura.setAttribute('cy', '2');
+          aura.setAttribute('rx', '13'); aura.setAttribute('ry', '5.5');
+          aura.setAttribute('fill', 'none');
+          aura.setAttribute('stroke', '#facc15');
+          aura.setAttribute('stroke-width', '1.4');
+          aura.setAttribute('opacity', '0.7');
+          g.appendChild(aura);
+        }
+
         const sh = document.createElementNS(ns, 'ellipse');
         sh.setAttribute('cx', '0'); sh.setAttribute('cy', '2');
-        sh.setAttribute('rx', '9'); sh.setAttribute('ry', '3.5');
+        sh.setAttribute('rx', '9.5'); sh.setAttribute('ry', '3.8');
         sh.setAttribute('fill', 'rgba(0,0,0,0.42)');
         g.appendChild(sh);
 
@@ -289,24 +300,24 @@
         icon.setAttribute('height', '24');
         g.appendChild(icon);
 
-        const plateW = Math.max(54, badgeText.length * 8.6 + 10);
+        const plateW = Math.max(60, badgeText.length * 9.8 + 12);
         const plate = document.createElementNS(ns, 'rect');
         plate.setAttribute('x', (-plateW / 2).toFixed(1));
         plate.setAttribute('y', '4');
         plate.setAttribute('width', plateW.toFixed(1));
-        plate.setAttribute('height', subText ? '24' : '15');
-        plate.setAttribute('rx', '3.5');
-        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.86)');
-        plate.setAttribute('stroke', 'rgba(255,255,255,0.24)');
-        plate.setAttribute('stroke-width', '0.75');
+        plate.setAttribute('height', subText ? '27' : '17');
+        plate.setAttribute('rx', '4');
+        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.88)');
+        plate.setAttribute('stroke', isHot ? 'rgba(250,204,21,0.6)' : 'rgba(255,255,255,0.26)');
+        plate.setAttribute('stroke-width', '0.8');
         g.appendChild(plate);
 
         const txt = document.createElementNS(ns, 'text');
         txt.setAttribute('x', '0');
-        txt.setAttribute('y', '14.5');
+        txt.setAttribute('y', '16');
         txt.setAttribute('text-anchor', 'middle');
         txt.setAttribute('fill', '#f8fafc');
-        txt.setAttribute('font-size', '10.5');
+        txt.setAttribute('font-size', '12');
         txt.setAttribute('font-weight', '700');
         txt.textContent = badgeText;
         g.appendChild(txt);
@@ -314,10 +325,10 @@
         if (subText) {
           const sub = document.createElementNS(ns, 'text');
           sub.setAttribute('x', '0');
-          sub.setAttribute('y', '24.5');
+          sub.setAttribute('y', '27');
           sub.setAttribute('text-anchor', 'middle');
           sub.setAttribute('fill', '#fbbf24');
-          sub.setAttribute('font-size', '8');
+          sub.setAttribute('font-size', '9');
           sub.setAttribute('font-family', 'ui-monospace, monospace');
           sub.textContent = subText;
           g.appendChild(sub);
@@ -347,10 +358,12 @@
             defColor,
             pos === 'P' ? 'pitcher' : 'fielder',
             `${POS_LABEL[pos]} ${p.name}`,
-            `守${totalDef} ${fmtCond(p.condition)}`
+            `守${totalDef} ${fmtCond(p.condition)}`,
+            'idle',
+            p.condition === 2
           );
           fieldersLayer.appendChild(node);
-          fielderNodes[pos] = { el: node, x: coord.x, y: coord.y };
+          fielderNodes[pos] = { el: node, x: coord.x, y: coord.y, player: p };
         }
 
         const runnersLayer = $('runnersLayer');
@@ -367,7 +380,9 @@
             offColor,
             'batter',
             `${i + 1}走 ${runObj.name}`,
-            p ? `走${p.stats.speed}` : ''
+            p ? `走${p.stats.speed}` : '',
+            'idle',
+            p?.condition === 2
           );
           runnersLayer.appendChild(node);
         }
@@ -379,7 +394,8 @@
           const bNode = createFieldPlayerNode(
             276, 362, offColor, 'batter',
             b.name, `走${b.stats.speed} ${fmtCond(b.condition)}`,
-            overrideState.swingPose ? 'swing' : 'idle'
+            overrideState.swingPose ? 'swing' : 'idle',
+            b.condition === 2
           );
           batterLayer.appendChild(bNode);
         } else if (!r.over) {
@@ -387,14 +403,111 @@
           const bNode = createFieldPlayerNode(
             276, 362, offColor, 'batter',
             m.batter.name, `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
-            'idle'
+            'idle',
+            m.batter.condition === 2
           );
           batterLayer.appendChild(bNode);
         }
         return { fielderNodes, offColor, defColor };
       };
 
-      const sampleBasePath = (startBase, endBase, t) => {
+      // 瞬間エフェクト生成（衝撃波・捕球キラキラ・砂煙・三振K!!）
+      const spawnBurstFx = (x, y, color, radius = 26, count = 8) => {
+        const layer = $('actionFxLayer');
+        if (!layer) return;
+        const g = document.createElementNS(ns, 'g');
+        const ring = document.createElementNS(ns, 'circle');
+        ring.setAttribute('cx', x.toFixed(1));
+        ring.setAttribute('cy', y.toFixed(1));
+        ring.setAttribute('r', '3');
+        ring.setAttribute('fill', 'none');
+        ring.setAttribute('stroke', color);
+        ring.setAttribute('stroke-width', '2.4');
+        g.appendChild(ring);
+
+        const sparks = [];
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count;
+          const sp = document.createElementNS(ns, 'circle');
+          sp.setAttribute('cx', x.toFixed(1));
+          sp.setAttribute('cy', y.toFixed(1));
+          sp.setAttribute('r', '2.2');
+          sp.setAttribute('fill', color);
+          g.appendChild(sp);
+          sparks.push({ el: sp, vx: Math.cos(ang) * radius, vy: Math.sin(ang) * radius });
+        }
+        layer.appendChild(g);
+
+        const t0 = performance.now();
+        const dur = 420;
+        const anim = (now) => {
+          const p = Math.min(1, (now - t0) / dur);
+          const ease = 1 - Math.pow(1 - p, 3);
+          const op = (1 - p).toFixed(2);
+          ring.setAttribute('r', (3 + ease * radius).toFixed(1));
+          ring.setAttribute('opacity', op);
+          for (const s of sparks) {
+            s.el.setAttribute('cx', (x + s.vx * ease).toFixed(1));
+            s.el.setAttribute('cy', (y + s.vy * ease).toFixed(1));
+            s.el.setAttribute('opacity', op);
+          }
+          if (p < 1) requestAnimationFrame(anim);
+          else g.remove();
+        };
+        requestAnimationFrame(anim);
+      };
+
+      const spawnDustFx = (x, y, isFast = false) => {
+        const layer = $('actionFxLayer');
+        if (!layer) return;
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', x.toFixed(1));
+        c.setAttribute('cy', (y + 3).toFixed(1));
+        c.setAttribute('r', isFast ? '3.5' : '2.8');
+        c.setAttribute('fill', isFast ? '#fde047' : '#d6b382');
+        c.setAttribute('opacity', '0.75');
+        layer.appendChild(c);
+
+        const t0 = performance.now();
+        const anim = (now) => {
+          const p = Math.min(1, (now - t0) / 340);
+          c.setAttribute('r', (3 + p * 6).toFixed(1));
+          c.setAttribute('opacity', ((1 - p) * 0.65).toFixed(2));
+          if (p < 1) requestAnimationFrame(anim);
+          else c.remove();
+        };
+        requestAnimationFrame(anim);
+      };
+
+      const spawnStrikeoutFx = () => {
+        const layer = $('actionFxLayer');
+        if (!layer) return;
+        const txt = document.createElementNS(ns, 'text');
+        txt.setAttribute('x', '300');
+        txt.setAttribute('y', '345');
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', '#f87171');
+        txt.setAttribute('stroke', '#450a0a');
+        txt.setAttribute('stroke-width', '3');
+        txt.setAttribute('paint-order', 'stroke');
+        txt.setAttribute('font-size', '26');
+        txt.setAttribute('font-weight', '900');
+        txt.textContent = 'K!!';
+        layer.appendChild(txt);
+
+        const t0 = performance.now();
+        const anim = (now) => {
+          const p = Math.min(1, (now - t0) / 680);
+          txt.setAttribute('y', (345 - p * 26).toFixed(1));
+          txt.setAttribute('opacity', (1 - Math.max(0, (p - 0.5) * 2)).toFixed(2));
+          if (p < 1) requestAnimationFrame(anim);
+          else txt.remove();
+        };
+        requestAnimationFrame(anim);
+      };
+
+      // 走者の個性（俊足＝速ステップ＆高バウンス／鈍足＝重めストライド）
+      const sampleBasePath = (startBase, endBase, t, style = 'normal') => {
         const steps = endBase - startBase;
         if (steps <= 0) return BASE_PATH[startBase];
         const scaled = Math.min(steps, Math.max(0, t * steps));
@@ -402,7 +515,9 @@
         const localT = scaled - seg;
         const p0 = BASE_PATH[startBase + seg];
         const p1 = BASE_PATH[startBase + seg + 1];
-        const bob = Math.abs(Math.sin(t * steps * Math.PI * 5)) * 4.5;
+        const freq = style === 'fast' ? 8 : (style === 'slow' ? 3.5 : 5.5);
+        const amp = style === 'fast' ? 5.5 : (style === 'slow' ? 2.5 : 4.2);
+        const bob = Math.abs(Math.sin(t * steps * Math.PI * freq)) * amp;
         return {
           x: p0.x + (p1.x - p0.x) * localT,
           y: p0.y + (p1.y - p0.y) * localT - bob,
@@ -411,45 +526,53 @@
 
       const buildRunnerAnimations = (snap, result) => {
         if (!snap || !result) return [];
+        const ro = k.get('roster');
         const anims = [];
         const b = snap.batter;
         const bases = snap.bases;
 
-        const addRunner = (name, from, to) => {
-          if (to > from) anims.push({ name, from, to });
+        const getStyle = (player) => {
+          if (!player) return 'normal';
+          if (hasTrait(player, 'speedster') || (player.stats?.speed ?? 50) >= 78) return 'fast';
+          if (hasTrait(player, 'sluggish') || (player.stats?.speed ?? 50) <= 38) return 'slow';
+          return 'normal';
+        };
+
+        const addRunner = (player, name, from, to) => {
+          if (to > from) anims.push({ name, from, to, style: getStyle(player), isHot: player?.condition === 2 });
         };
 
         if (result === 'homer') {
-          if (bases[2]) addRunner(bases[2].name, 3, 4);
-          if (bases[1]) addRunner(bases[1].name, 2, 4);
-          if (bases[0]) addRunner(bases[0].name, 1, 4);
-          addRunner(b.name, 0, 4);
+          if (bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          if (bases[1]) addRunner(ro.players[bases[1].id], bases[1].name, 2, 4);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 4);
+          addRunner(b, b.name, 0, 4);
         } else if (result === 'triple') {
-          if (bases[2]) addRunner(bases[2].name, 3, 4);
-          if (bases[1]) addRunner(bases[1].name, 2, 4);
-          if (bases[0]) addRunner(bases[0].name, 1, 4);
-          addRunner(b.name, 0, 3);
+          if (bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          if (bases[1]) addRunner(ro.players[bases[1].id], bases[1].name, 2, 4);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 4);
+          addRunner(b, b.name, 0, 3);
         } else if (result === 'double') {
-          if (bases[2]) addRunner(bases[2].name, 3, 4);
-          if (bases[1]) addRunner(bases[1].name, 2, 4);
-          if (bases[0]) addRunner(bases[0].name, 1, 3);
-          addRunner(b.name, 0, 2);
+          if (bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          if (bases[1]) addRunner(ro.players[bases[1].id], bases[1].name, 2, 4);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 3);
+          addRunner(b, b.name, 0, 2);
         } else if (result === 'single') {
-          if (bases[2]) addRunner(bases[2].name, 3, 4);
-          if (bases[1]) addRunner(bases[1].name, 2, 4);
-          if (bases[0]) addRunner(bases[0].name, 1, 2);
-          addRunner(b.name, 0, 1);
+          if (bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          if (bases[1]) addRunner(ro.players[bases[1].id], bases[1].name, 2, 4);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 2);
+          addRunner(b, b.name, 0, 1);
         } else if (result === 'walk') {
-          if (bases[0] && bases[1] && bases[2]) addRunner(bases[2].name, 3, 4);
-          if (bases[0] && bases[1]) addRunner(bases[1].name, 2, 3);
-          if (bases[0]) addRunner(bases[0].name, 1, 2);
-          addRunner(b.name, 0, 1);
+          if (bases[0] && bases[1] && bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          if (bases[0] && bases[1]) addRunner(ro.players[bases[1].id], bases[1].name, 2, 3);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 2);
+          addRunner(b, b.name, 0, 1);
         } else if (result === 'sacfly') {
-          if (bases[2]) addRunner(bases[2].name, 3, 4);
-          addRunner(b.name, 0, 1);
+          if (bases[2]) addRunner(ro.players[bases[2].id], bases[2].name, 3, 4);
+          addRunner(b, b.name, 0, 1);
         } else if (result === 'groundout' || result === 'doubleplay') {
-          if (bases[0]) addRunner(bases[0].name, 1, 2);
-          addRunner(b.name, 0, 1);
+          if (bases[0]) addRunner(ro.players[bases[0].id], bases[0].name, 1, 2);
+          addRunner(b, b.name, 0, 1);
         }
         return anims;
       };
@@ -466,7 +589,8 @@
         if (stage) stage.classList.remove('hr-shake');
       };
 
-      const triggerHomeRunFx = (hx, hy) => {
+      // 黄色丸エリア（外野スタンド上部 y=36 付近）に集中表示するHR演出
+      const triggerHomeRunFx = (hx) => {
         clearHrFx();
         const fxLayer = $('hrFxLayer');
         const stand = $('standArc');
@@ -479,10 +603,11 @@
           stage.classList.add('hr-shake');
         }
 
+        const cxMain = Math.max(120, Math.min(480, hx || 300));
         const bursts = [
-          { cx: hx, cy: Math.max(24, hy), delay: 0, color: '#fde047' },
-          { cx: Math.max(70, hx - 70), cy: Math.max(26, hy + 18), delay: 140, color: '#38bdf8' },
-          { cx: Math.min(530, hx + 70), cy: Math.max(26, hy + 18), delay: 220, color: '#f472b6' },
+          { cx: cxMain, cy: 36, delay: 0, color: '#fde047' },
+          { cx: Math.max(70, cxMain - 95), cy: 44, delay: 120, color: '#38bdf8' },
+          { cx: Math.min(530, cxMain + 95), cy: 44, delay: 200, color: '#f472b6' },
         ];
 
         const particles = [];
@@ -493,13 +618,13 @@
           ring.setAttribute('r', '2');
           ring.setAttribute('fill', 'none');
           ring.setAttribute('stroke', b.color);
-          ring.setAttribute('stroke-width', '2.5');
+          ring.setAttribute('stroke-width', '2.6');
           fxLayer.appendChild(ring);
           particles.push({ kind: 'ring', el: ring, ...b });
 
           for (let i = 0; i < 14; i++) {
             const ang = (Math.PI * 2 * i) / 14;
-            const spd = 22 + (i % 3) * 14;
+            const spd = 20 + (i % 3) * 12;
             const spark = document.createElementNS(ns, 'circle');
             spark.setAttribute('cx', b.cx.toFixed(1));
             spark.setAttribute('cy', b.cy.toFixed(1));
@@ -512,13 +637,13 @@
 
         const bannerTxt = document.createElementNS(ns, 'text');
         bannerTxt.setAttribute('x', '300');
-        bannerTxt.setAttribute('y', '76');
+        bannerTxt.setAttribute('y', '42');
         bannerTxt.setAttribute('text-anchor', 'middle');
         bannerTxt.setAttribute('fill', '#fde047');
         bannerTxt.setAttribute('stroke', '#78350f');
-        bannerTxt.setAttribute('stroke-width', '3.5');
+        bannerTxt.setAttribute('stroke-width', '4');
         bannerTxt.setAttribute('paint-order', 'stroke');
-        bannerTxt.setAttribute('font-size', '28');
+        bannerTxt.setAttribute('font-size', '30');
         bannerTxt.setAttribute('font-weight', '900');
         bannerTxt.setAttribute('letter-spacing', '2');
         bannerTxt.textContent = 'HOME RUN!!';
@@ -550,19 +675,19 @@
             const alpha = (1 - local).toFixed(2);
             pt.el.setAttribute('opacity', alpha);
             if (pt.kind === 'ring') {
-              pt.el.setAttribute('r', (4 + ease * 42).toFixed(1));
+              pt.el.setAttribute('r', (4 + ease * 38).toFixed(1));
             } else {
               const px = pt.cx + pt.vx * ease;
-              const py = pt.cy + pt.vy * ease + local * local * 18;
+              const py = pt.cy + pt.vy * ease + local * local * 14;
               pt.el.setAttribute('cx', px.toFixed(1));
               pt.el.setAttribute('cy', py.toFixed(1));
             }
           }
 
-          const scale = p < 0.2 ? (0.6 + (p / 0.2) * 0.5) : 1.1;
+          const scale = p < 0.2 ? (0.65 + (p / 0.2) * 0.45) : 1.1;
           const txtAlpha = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
           bannerTxt.setAttribute('opacity', txtAlpha.toFixed(2));
-          bannerTxt.setAttribute('transform', `translate(300, 76) scale(${scale.toFixed(2)}) translate(-300, -76)`);
+          bannerTxt.setAttribute('transform', `translate(300, 42) scale(${scale.toFixed(2)}) translate(-300, -42)`);
 
           if (p < 1) {
             hrFxRaf = requestAnimationFrame(tick);
@@ -581,6 +706,7 @@
         const ballTrail = $('ballTrail');
         const throwTrail = $('throwTrail');
         const ball = $('ballActor');
+        const ballAura = $('ballAura');
         const shadow = $('ballShadow');
 
         pitchTrail.setAttribute('opacity', '0');
@@ -596,22 +722,28 @@
         const c1 = { x: 300, y: 318 };
         const c2 = { x: 300 + dx * 0.12, y: 348 + dy * 0.08 };
 
-        const pitchColor = PITCH_COLORS[pitchInfo.pitchType] || '#38bdf8';
-        pitchTrail.setAttribute('stroke', pitchColor);
-
         const spd = pitchInfo.speedKmh || 148;
+        const isFirePitch = spd >= 155 || (snap?.pitcher && hasTrait(snap.pitcher, 'fireballer'));
+        const pitchColor = isFirePitch && pitchInfo.pitchType === 'ストレート'
+          ? '#fb923c'
+          : (PITCH_COLORS[pitchInfo.pitchType] || '#38bdf8');
+        pitchTrail.setAttribute('stroke', pitchColor);
+        if (ballAura) ballAura.setAttribute('opacity', isFirePitch ? '0.9' : '0');
+
         const pitchMs = Math.round(Math.max(300, Math.min(520, 610 - (spd - 108) * 4.4)));
 
         const hasHit = Boolean(battedInfo && typeof battedInfo.tx === 'number');
         const isHomer = battedInfo?.trajectory === 'homer';
         const isOut = battedInfo && ['groundout', 'flyout', 'doubleplay', 'sacfly'].includes(battedInfo.result);
         const isWalk = atBatInfo?.result === 'walk';
+        const isStrikeout = atBatInfo?.result === 'strikeout';
 
         const hitMs = hasHit ? (isHomer ? 1050 : (battedInfo.trajectory === 'grounder' ? 700 : 880)) : (isWalk ? 650 : 0);
         const throwMs = (hasHit && !isHomer) ? 520 : 0;
         const totalMs = pitchMs + hitMs + throwMs;
 
         const { fielderNodes, offColor } = renderFieldActors(snap ? { ...snap, swingPose: false } : null);
+        const pitcherNode = fielderNodes.P || null;
         const runnerAnims = buildRunnerAnimations(snap, atBatInfo?.result);
 
         const runnerActors = [];
@@ -638,7 +770,10 @@
             : (hasHit && !isOut ? { x: 300, y: 204 } : null));
 
         let swingTriggered = false;
+        let catchTriggered = false;
         let hrTriggered = false;
+        let kTriggered = false;
+        let lastDustMs = 0;
         const t0 = performance.now();
 
         const cubic = (p0, p1, p2, p3, t) => {
@@ -655,7 +790,7 @@
           if (hasHit || isWalk) $('batterLayer').replaceChildren();
           for (const ra of runnerAnims) {
             const p0 = BASE_PATH[ra.from];
-            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'batter', ra.name, '');
+            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'batter', ra.name, '', 'idle', ra.isHot);
             runnersLayer.appendChild(node);
             runnerActors.push({ ...ra, el: node });
           }
@@ -667,6 +802,12 @@
           if (elapsed <= pitchMs) {
             const pt = Math.min(1, elapsed / pitchMs);
             const cur = cubic(pStart, c1, c2, pEnd, pt);
+
+            // 投手の踏み込みモーション
+            if (pitcherNode) {
+              const stepY = Math.sin(Math.min(1, pt * 2.2) * Math.PI) * 5;
+              pitcherNode.el.setAttribute('transform', `translate(${pitcherNode.x.toFixed(1)}, ${(pitcherNode.y + stepY).toFixed(1)})`);
+            }
 
             const segs = 14;
             let dStr = `M ${pStart.x.toFixed(1)} ${pStart.y.toFixed(1)}`;
@@ -685,13 +826,16 @@
           } else if (hasHit || isWalk) {
             if (!swingTriggered) {
               swingTriggered = true;
+              if (ballAura) ballAura.setAttribute('opacity', '0');
               if (snap && hasHit) {
                 const bLayer = $('batterLayer');
                 bLayer.replaceChildren();
                 const b = snap.batter;
                 bLayer.appendChild(createFieldPlayerNode(
-                  276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing'
+                  276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing', b.condition === 2
                 ));
+                // インパクト衝撃波エフェクト
+                spawnBurstFx(300, 358, isHomer ? '#fde047' : '#ffffff', isHomer ? 42 : 22, isHomer ? 12 : 7);
               }
               spawnRunningActors();
               if (hasHit) {
@@ -709,9 +853,13 @@
             const postElapsed = elapsed - pitchMs;
             const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
 
+            // 走者を個性に応じたリズムで走らせ、足元に砂煙を出す
+            const emitDust = (now - lastDustMs) > 130 && runT < 0.95;
+            if (emitDust) lastDustMs = now;
             for (const ra of runnerActors) {
-              const pos = sampleBasePath(ra.from, ra.to, runT);
+              const pos = sampleBasePath(ra.from, ra.to, runT, ra.style);
               ra.el.setAttribute('transform', `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+              if (emitDust) spawnDustFx(pos.x, pos.y, ra.style === 'fast');
             }
 
             if (hasHit && postElapsed <= hitMs) {
@@ -731,18 +879,27 @@
               shadow.setAttribute('cx', bx.toFixed(1));
               shadow.setAttribute('cy', (groundY + 3).toFixed(1));
 
+              // 野手の個性に応じた追球モーション（守備職人は鋭く、エラー癖はややブレ）
               if (chaseNode && chaseTarget) {
-                const ease = 1 - Math.pow(1 - ht, 2);
-                const fx = chaseNode.x + (chaseTarget.x - chaseNode.x) * ease;
-                const fy = chaseNode.y + (chaseTarget.y - chaseNode.y) * ease - Math.abs(Math.sin(ht * Math.PI * 6)) * 3.5;
+                const isGold = hasTrait(chaseNode.player, 'gold_glove');
+                const isClumsy = hasTrait(chaseNode.player, 'error_prone');
+                const ease = isGold ? (1 - Math.pow(1 - ht, 3)) : (1 - Math.pow(1 - ht, 2));
+                const wobble = isClumsy ? Math.sin(ht * Math.PI * 10) * 3 : 0;
+                const fx = chaseNode.x + (chaseTarget.x - chaseNode.x) * ease + wobble;
+                const fy = chaseNode.y + (chaseTarget.y - chaseNode.y) * ease - Math.abs(Math.sin(ht * Math.PI * 6)) * 3.8;
                 chaseNode.el.setAttribute('transform', `translate(${fx.toFixed(1)}, ${fy.toFixed(1)})`);
               }
 
               if (isHomer && ht >= 0.92 && !hrTriggered) {
                 hrTriggered = true;
-                triggerHomeRunFx(battedInfo.tx, battedInfo.ty);
+                triggerHomeRunFx(battedInfo.tx);
               }
             } else if (hasHit && throwMs > 0) {
+              if (!catchTriggered) {
+                catchTriggered = true;
+                const isGold = chaseNode && hasTrait(chaseNode.player, 'gold_glove');
+                spawnBurstFx(battedInfo.tx, battedInfo.ty, isGold ? '#facc15' : '#7dd3fc', isGold ? 26 : 16, isGold ? 8 : 5);
+              }
               const tt = Math.min(1, (postElapsed - hitMs) / throwMs);
               if (throwTarget) {
                 const sx = battedInfo.tx, sy = battedInfo.ty;
@@ -762,6 +919,11 @@
             animRaf = requestAnimationFrame(step);
           } else {
             animRaf = null;
+            if (isStrikeout && !kTriggered) {
+              kTriggered = true;
+              spawnStrikeoutFx();
+            }
+            if (ballAura) ballAura.setAttribute('opacity', '0');
             renderFieldActors(null);
             throwTrail.setAttribute('opacity', '0');
           }
@@ -770,7 +932,6 @@
         animRaf = requestAnimationFrame(step);
       };
 
-      // 左脇＝AWAY、右脇＝HOMEの選手カードを更新
       const renderSideCard = (prefix, role, player, teamColor, st) => {
         const lblEl = $(`${prefix}RoleLbl`);
         const nameEl = $(`${prefix}ActorName`);
@@ -783,14 +944,14 @@
           const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
           if (lblEl) { lblEl.textContent = '投手'; lblEl.className = 'lbl pit'; }
           nameEl.textContent = `${player.name} [${player.rank || 'B'}] ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)} / 奪三振率 ${fmtK9(pStat.so, pStat.outs)}（${pStat.pitches}球）`;
-          if (metaEl) metaEl.textContent = `球威${player.stats.stuff} 制球${player.stats.control} / 特能:${fmtTraits(player.traits)}`;
+          if (statsEl) statsEl.textContent = `防${fmtEra(pStat.r, pStat.outs)} / 奪三${fmtK9(pStat.so, pStat.outs)} (${pStat.pitches}球)`;
+          if (metaEl) metaEl.textContent = `威${player.stats.stuff} 制${player.stats.control} / ${fmtTraits(player.traits)}`;
         } else {
           const bStat = st.batters[player.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
           if (lblEl) { lblEl.textContent = '打者'; lblEl.className = 'lbl bat'; }
           nameEl.textContent = `${player.name} [${POS_LABEL[player.pos]}/${player.rank || 'B'}] ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}打点`;
-          if (metaEl) metaEl.textContent = `ミ${player.stats.contact} パ${player.stats.power} 走${player.stats.speed} / 特能:${fmtTraits(player.traits)}`;
+          if (statsEl) statsEl.textContent = `率${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}点`;
+          if (metaEl) metaEl.textContent = `ミ${player.stats.contact} パ${player.stats.power} 走${player.stats.speed}`;
         }
         k.assets.renderActor(spriteEl, player, teamColor);
       };
@@ -833,7 +994,6 @@
         const st = k.get('stats');
         const m = matchup(k);
 
-        // 表：左(AWAY)=打者、右(HOME)=投手 ／ 裏：左(AWAY)=投手、右(HOME)=打者
         if (r.half === 'top') {
           renderSideCard('away', 'batter', m.batter, ro.teams.away.color, st);
           renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home.color, st);
@@ -867,6 +1027,7 @@
           off,
           bases: r.bases.map((b) => (b ? { ...b } : null)),
           batter: m.batter,
+          pitcher: m.pitcher,
         };
         pendingPitch = {
           kind: ev.kind,
