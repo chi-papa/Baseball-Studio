@@ -271,6 +271,7 @@
         }
       };
 
+      // フィールド上の選手名テキストを一回り大きく（8.5 -> 10.5）
       const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle') => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
@@ -288,24 +289,24 @@
         icon.setAttribute('height', '24');
         g.appendChild(icon);
 
-        const plateW = Math.max(46, badgeText.length * 7 + 8);
+        const plateW = Math.max(54, badgeText.length * 8.6 + 10);
         const plate = document.createElementNS(ns, 'rect');
         plate.setAttribute('x', (-plateW / 2).toFixed(1));
         plate.setAttribute('y', '4');
         plate.setAttribute('width', plateW.toFixed(1));
-        plate.setAttribute('height', subText ? '21' : '12');
-        plate.setAttribute('rx', '3');
-        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.84)');
-        plate.setAttribute('stroke', 'rgba(255,255,255,0.22)');
-        plate.setAttribute('stroke-width', '0.7');
+        plate.setAttribute('height', subText ? '24' : '15');
+        plate.setAttribute('rx', '3.5');
+        plate.setAttribute('fill', 'rgba(15, 23, 42, 0.86)');
+        plate.setAttribute('stroke', 'rgba(255,255,255,0.24)');
+        plate.setAttribute('stroke-width', '0.75');
         g.appendChild(plate);
 
         const txt = document.createElementNS(ns, 'text');
         txt.setAttribute('x', '0');
-        txt.setAttribute('y', '12.5');
+        txt.setAttribute('y', '14.5');
         txt.setAttribute('text-anchor', 'middle');
         txt.setAttribute('fill', '#f8fafc');
-        txt.setAttribute('font-size', '8.5');
+        txt.setAttribute('font-size', '10.5');
         txt.setAttribute('font-weight', '700');
         txt.textContent = badgeText;
         g.appendChild(txt);
@@ -313,10 +314,10 @@
         if (subText) {
           const sub = document.createElementNS(ns, 'text');
           sub.setAttribute('x', '0');
-          sub.setAttribute('y', '21.5');
+          sub.setAttribute('y', '24.5');
           sub.setAttribute('text-anchor', 'middle');
           sub.setAttribute('fill', '#fbbf24');
-          sub.setAttribute('font-size', '7.5');
+          sub.setAttribute('font-size', '8');
           sub.setAttribute('font-family', 'ui-monospace, monospace');
           sub.textContent = subText;
           g.appendChild(sub);
@@ -588,7 +589,6 @@
         ball.setAttribute('opacity', '1');
         shadow.setAttribute('opacity', '1');
 
-        // ベースちょい手前でクイッと曲がるシャープな軌道
         const dx = pitchInfo.curveDx || 0;
         const dy = pitchInfo.dropDy || 0;
         const pStart = { x: 300, y: 274 };
@@ -677,7 +677,6 @@
             pitchTrail.setAttribute('d', dStr);
             pitchTrail.setAttribute('opacity', '0.9');
 
-            // 落ちる球はベース直前でストンと沈む
             const lateDrop = pt > 0.7 ? ((pt - 0.7) / 0.3) * dy * 0.25 : 0;
             const dropLift = Math.max(1, (1 - pt) * 5 - lateDrop);
             ball.setAttribute('transform', `translate(${cur.x.toFixed(1)}, ${(cur.y - dropLift).toFixed(1)})`);
@@ -771,6 +770,31 @@
         animRaf = requestAnimationFrame(step);
       };
 
+      // 左脇＝AWAY、右脇＝HOMEの選手カードを更新
+      const renderSideCard = (prefix, role, player, teamColor, st) => {
+        const lblEl = $(`${prefix}RoleLbl`);
+        const nameEl = $(`${prefix}ActorName`);
+        const statsEl = $(`${prefix}ActorStats`);
+        const metaEl = $(`${prefix}ActorMeta`);
+        const spriteEl = $(`${prefix}Sprite`);
+        if (!nameEl) return;
+
+        if (role === 'pitcher') {
+          const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
+          if (lblEl) { lblEl.textContent = '投手'; lblEl.className = 'lbl pit'; }
+          nameEl.textContent = `${player.name} [${player.rank || 'B'}] ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)} / 奪三振率 ${fmtK9(pStat.so, pStat.outs)}（${pStat.pitches}球）`;
+          if (metaEl) metaEl.textContent = `球威${player.stats.stuff} 制球${player.stats.control} / 特能:${fmtTraits(player.traits)}`;
+        } else {
+          const bStat = st.batters[player.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
+          if (lblEl) { lblEl.textContent = '打者'; lblEl.className = 'lbl bat'; }
+          nameEl.textContent = `${player.name} [${POS_LABEL[player.pos]}/${player.rank || 'B'}] ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}打点`;
+          if (metaEl) metaEl.textContent = `ミ${player.stats.contact} パ${player.stats.power} 走${player.stats.speed} / 特能:${fmtTraits(player.traits)}`;
+        }
+        k.assets.renderActor(spriteEl, player, teamColor);
+      };
+
       const render = () => {
         renderLineScore();
         renderTables();
@@ -807,27 +831,16 @@
 
         const ro = k.get('roster');
         const st = k.get('stats');
-        const off = r.half === 'top' ? 'away' : 'home';
-        const def = off === 'away' ? 'home' : 'away';
         const m = matchup(k);
 
-        const pStat = st.pitchers[m.pitcher.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
-        $('curPitcher').textContent = `${m.pitcher.name} [${m.pitcher.rank || 'B'}] ${fmtCond(m.pitcher.condition)}（${pStat.pitches}球）`;
-        const pStatsEl = $('curPitcherStats');
-        if (pStatsEl) {
-          pStatsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)} / 奪三振率 ${fmtK9(pStat.so, pStat.outs)}（${pStat.so}奪三振）`;
+        // 表：左(AWAY)=打者、右(HOME)=投手 ／ 裏：左(AWAY)=投手、右(HOME)=打者
+        if (r.half === 'top') {
+          renderSideCard('away', 'batter', m.batter, ro.teams.away.color, st);
+          renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home.color, st);
+        } else {
+          renderSideCard('away', 'pitcher', m.pitcher, ro.teams.away.color, st);
+          renderSideCard('home', 'batter', m.batter, ro.teams.home.color, st);
         }
-        $('curPitcherMeta').textContent = `${m.pitcher.age}歳 / 球威${m.pitcher.stats.stuff} 制球${m.pitcher.stats.control} / 特能:${fmtTraits(m.pitcher.traits)}`;
-        k.assets.renderActor($('pitcherSprite'), m.pitcher, ro.teams[def].color);
-
-        const bStat = st.batters[m.batter.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
-        $('curBatter').textContent = `${m.batter.name} [${POS_LABEL[m.batter.pos]}/${m.batter.rank || 'B'}] ${fmtCond(m.batter.condition)}`;
-        const bStatsEl = $('curBatterStats');
-        if (bStatsEl) {
-          bStatsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本 / ${bStat.rbi}打点（${bStat.ab}打数${bStat.h}安打）`;
-        }
-        $('curBatterMeta').textContent = `${m.batter.age}歳 / ミ${m.batter.stats.contact} パ${m.batter.stats.power} 走${m.batter.stats.speed} / 特能:${fmtTraits(m.batter.traits)}`;
-        k.assets.renderActor($('batterSprite'), m.batter, ro.teams[off].color);
 
         $('speechSpeaker').textContent = k.dialogue.last.speaker;
         $('speechText').textContent = k.dialogue.last.text;
