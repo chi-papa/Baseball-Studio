@@ -31,13 +31,11 @@
         { zone: 'RF', x: 442, y: 146 },
       ];
 
-      // 球種・球速・変化量（150km/h前後が中心、160は稀、165付近はさらにレア）
       const generatePitchProfile = (pitcher, stuff) => {
         const dir = pitcher.throws === 'L' ? 1 : -1;
         const isFire = hasTrait(pitcher, 'fireballer');
         let fastBase = 138 + stuff * 0.16 + (isFire ? 3 : 0);
 
-        // レア球速ブースト（160km/hは稀、165km/h付近は超レア）
         const rarity = R();
         if (rarity < 0.008 && stuff >= 88 && isFire) {
           fastBase += 9 + R() * 3;
@@ -59,7 +57,6 @@
         let curveDx = 0;
         let dropDy = 0;
 
-        // バッターに当たらない自然な変化幅
         if (type === 'スライダー') {
           speedKmh -= 11; curveDx = 14 * dir; dropDy = 3;
         } else if (type === 'カーブ') {
@@ -85,12 +82,15 @@
         const fielders = getFieldersMap(k, defTeam);
         const risp = Boolean(rs.bases[1] || rs.bases[2]);
 
+        // 球威による飛距離抑制（球威が高いほど打球が押し込まれて飛ばなくなる）
+        const stuffSuppress = (ps.stuff - 50) / 100; // -0.35 ～ +0.50
+
         let hitBonus = 0;
         if (hasTrait(batter, 'contact_hitter')) hitBonus += 0.035;
         if (hasTrait(batter, 'clutch') && risp) hitBonus += 0.04;
         if (hasTrait(pitcher, 'ice_veins') && risp) hitBonus -= 0.04;
 
-        const rawHitProb = 0.31 + (bs.contact - 50) / 380 - (ps.stuff - 50) / 380 + hitBonus;
+        const rawHitProb = 0.31 + (bs.contact - 50) / 380 - (ps.stuff - 50) / 360 + hitBonus;
         const isHardHit = R() < rawHitProb;
 
         if (!isHardHit) {
@@ -99,10 +99,12 @@
             const z = OUTFIELD_ZONES[Math.floor(R() * OUTFIELD_ZONES.length)];
             const f = fielders[z.zone];
             const defVal = calcDefenseRating(f, z.zone);
+            // 球威が高いほど浅いフライになりやすい
+            const shallowShift = Math.max(-10, Math.min(26, stuffSuppress * 36));
             if (R() < Math.max(0, (55 - defVal) / 320)) {
-              return { result: 'single', zone: z.zone, trajectory: 'liner', tx: z.x + (R() - 0.5) * 36, ty: z.y + 18 };
+              return { result: 'single', zone: z.zone, trajectory: 'liner', tx: z.x + (R() - 0.5) * 36, ty: z.y + 18 + shallowShift * 0.4 };
             }
-            return { result: 'flyout', zone: z.zone, trajectory: 'fly', tx: z.x + (R() - 0.5) * 28, ty: z.y };
+            return { result: 'flyout', zone: z.zone, trajectory: 'fly', tx: z.x + (R() - 0.5) * 28, ty: z.y + shallowShift };
           }
 
           const z = INFIELD_ZONES[Math.floor(R() * INFIELD_ZONES.length)];
@@ -136,10 +138,11 @@
         if (hasTrait(batter, 'slugger')) hrBonus += 0.04;
         if (hasTrait(pitcher, 'gopher_ball')) hrBonus += 0.04;
 
-        const hr = Math.max(0.02, 0.13 + (bs.power - 50) / 380 + hrBonus);
-        const tr = Math.max(0.01, 0.03 + (bs.speed - 50) / 600);
-        const db = Math.max(0.08, 0.23 + (bs.power - 50) / 480);
-        const kind = pick([['homer', hr], ['triple', tr], ['double', db], ['single', Math.max(0.1, 1 - hr - tr - db)]]);
+        // 球威が高いと長打（HR・三塁打・二塁打）が出にくくなる
+        const hr = Math.max(0.015, 0.13 + (bs.power - 50) / 380 - stuffSuppress * 0.14 + hrBonus);
+        const tr = Math.max(0.008, 0.03 + (bs.speed - 50) / 600 - stuffSuppress * 0.02);
+        const db = Math.max(0.06, 0.23 + (bs.power - 50) / 480 - stuffSuppress * 0.10);
+        const kind = pick([['homer', hr], ['triple', tr], ['double', db], ['single', Math.max(0.12, 1 - hr - tr - db)]]);
 
         if (kind === 'homer') {
           const hrX = z.zone === 'LF' ? 110 + R() * 60 : (z.zone === 'RF' ? 430 + R() * 60 : 260 + R() * 80);
@@ -152,7 +155,7 @@
           return { result: 'flyout', zone: z.zone, trajectory: 'liner', tx: z.x + (R() - 0.5) * 30, ty: z.y - 6 };
         }
 
-        const depthOffset = kind === 'triple' ? -36 : (kind === 'double' ? -22 : 16);
+        const depthOffset = (kind === 'triple' ? -36 : (kind === 'double' ? -22 : 16)) + Math.max(-6, stuffSuppress * 18);
         return {
           result: kind,
           zone: z.zone,
