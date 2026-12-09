@@ -31,39 +31,50 @@
         { zone: 'RF', x: 442, y: 146 },
       ];
 
-      // 球種・球速・変化量（右投げ基準、左投げは左右反転）
+      // 球種・球速・変化量（150km/h前後が中心、160は稀、165付近はさらにレア）
       const generatePitchProfile = (pitcher, stuff) => {
         const dir = pitcher.throws === 'L' ? 1 : -1;
-        const fastBase = 132 + stuff * 0.27 + (hasTrait(pitcher, 'fireballer') ? 5 : 0);
+        const isFire = hasTrait(pitcher, 'fireballer');
+        let fastBase = 138 + stuff * 0.16 + (isFire ? 3 : 0);
+
+        // レア球速ブースト（160km/hは稀、165km/h付近は超レア）
+        const rarity = R();
+        if (rarity < 0.008 && stuff >= 88 && isFire) {
+          fastBase += 9 + R() * 3;
+        } else if (rarity < 0.04 && stuff >= 78) {
+          fastBase += 5 + R() * 3;
+        }
+
         const type = pick([
-          ['ストレート', 0.44],
-          ['スライダー', 0.18],
-          ['フォーク',   0.13],
-          ['カーブ',     0.11],
+          ['ストレート',     0.44],
+          ['スライダー',     0.18],
+          ['フォーク',       0.13],
+          ['カーブ',         0.11],
           ['チェンジアップ', 0.08],
-          ['シュート',   0.06],
+          ['シュート',       0.06],
         ]);
 
-        const jitter = (R() - 0.5) * 6;
+        const jitter = (R() - 0.5) * 4;
         let speedKmh = fastBase + jitter;
         let curveDx = 0;
         let dropDy = 0;
 
+        // バッターに当たらない自然な変化幅
         if (type === 'スライダー') {
-          speedKmh -= 11; curveDx = 34 * dir; dropDy = 6;
+          speedKmh -= 11; curveDx = 14 * dir; dropDy = 3;
         } else if (type === 'カーブ') {
-          speedKmh -= 23; curveDx = 28 * dir; dropDy = 20;
+          speedKmh -= 22; curveDx = 12 * dir; dropDy = 10;
         } else if (type === 'フォーク') {
-          speedKmh -= 10; curveDx = 4 * dir; dropDy = 28;
+          speedKmh -= 10; curveDx = 2 * dir; dropDy = 14;
         } else if (type === 'チェンジアップ') {
-          speedKmh -= 19; curveDx = -12 * dir; dropDy = 16;
+          speedKmh -= 18; curveDx = -6 * dir; dropDy = 8;
         } else if (type === 'シュート') {
-          speedKmh -= 4; curveDx = -26 * dir; dropDy = 4;
+          speedKmh -= 4; curveDx = -11 * dir; dropDy = 2;
         }
 
         return {
           pitchType: type,
-          speedKmh: Math.max(105, Math.min(166, Math.round(speedKmh))),
+          speedKmh: Math.max(108, Math.min(166, Math.round(speedKmh))),
           curveDx: Math.round(curveDx),
           dropDy: Math.round(dropDy),
         };
