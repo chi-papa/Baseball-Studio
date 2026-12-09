@@ -35,18 +35,21 @@
   </div>
 </div>
 
-<!-- 主役：大型フィールドビュー（左下AWAY・右下HOMEを内包） -->
+<!-- 主役：大型フィールドビュー -->
 <div class="stadium-stage" id="stadiumStage">
+  <!-- 左上：シンプル点数表示（頭文字＋◯-◯） -->
+  <div class="mini-score-hud" id="miniScoreHud"></div>
+
   <div class="play-banner" id="playBanner">プレイボール！</div>
   <div class="pitch-hud" id="pitchHud">
     <span class="pitch-type" id="pitchTypeLbl">---</span>
     <span class="pitch-speed"><strong id="pitchSpeedVal">---</strong><small>km/h</small></span>
   </div>
 
-  <!-- 左下（白丸エリア）：AWAY -->
+  <!-- 左下：先攻（AWAY） -->
   <aside class="corner-card away-corner" id="awayCard">
     <div class="corner-head">
-      <span class="team-badge away">AWAY</span>
+      <span class="team-badge away" id="awayTeamBadge">先攻</span>
       <span class="lbl bat" id="awayRoleLbl">打者</span>
     </div>
     <div class="corner-body">
@@ -59,10 +62,10 @@
     </div>
   </aside>
 
-  <!-- 右下（白丸エリア）：HOME -->
+  <!-- 右下：後攻（HOME） -->
   <aside class="corner-card home-corner" id="homeCard">
     <div class="corner-head">
-      <span class="team-badge home">HOME</span>
+      <span class="team-badge home" id="homeTeamBadge">後攻</span>
       <span class="lbl pit" id="homeRoleLbl">投手</span>
     </div>
     <div class="corner-body">
