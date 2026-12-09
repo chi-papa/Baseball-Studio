@@ -155,7 +155,6 @@
         appendCell(home, String(r.hits.home), 'hits');
       };
 
-      // 左上シンプル点数表示（頭文字＋◯-◯）
       const renderMiniScore = () => {
         const el = $('miniScoreHud');
         if (!el) return;
@@ -188,6 +187,104 @@
         hTag.textContent = hInit;
 
         el.append(aTag, aNum, sep, hNum, hTag);
+      };
+
+      // ライブ打順＆ブルペン表示（攻撃中の1〜9番 ＋ 守備側の登板中＆リリーフ ＋ 代打控え）
+      const renderLiveRoster = () => {
+        const orderEl = $('liveOrderList');
+        const bpEl = $('liveBullpenList');
+        const benchEl = $('liveBenchList');
+        if (!orderEl || !bpEl || !benchEl) return;
+
+        const ro = k.get('roster');
+        const st = k.get('stats');
+        const off = r.half === 'top' ? 'away' : 'home';
+        const def = off === 'away' ? 'home' : 'away';
+        const offTeam = ro.teams[off];
+        const defTeam = ro.teams[def];
+
+        const curIdx = (r.batterIdx?.[off] ?? 0) % 9;
+        const nextIdx = (curIdx + 1) % 9;
+
+        const orderTitle = $('liveOrderTitle');
+        if (orderTitle) orderTitle.textContent = `打順：${offTeam.name}`;
+        const bpTitle = $('liveBullpenTitle');
+        if (bpTitle) bpTitle.textContent = `投手陣：${defTeam.name}`;
+        const benchTitle = $('liveBenchTitle');
+        if (benchTitle) benchTitle.textContent = `控え野手：${offTeam.name}`;
+
+        const makeRow = (cls, numTxt, posTxt, nameTxt, metaTxt) => {
+          const li = document.createElement('li');
+          li.className = 'live-item' + (cls ? ` ${cls}` : '');
+
+          const left = document.createElement('div');
+          left.className = 'live-left';
+          if (numTxt) {
+            const num = document.createElement('span');
+            num.className = 'live-num';
+            num.textContent = numTxt;
+            left.appendChild(num);
+          }
+          if (posTxt) {
+            const pos = document.createElement('span');
+            pos.className = 'pos-tag';
+            pos.textContent = posTxt;
+            left.appendChild(pos);
+          }
+          const name = document.createElement('span');
+          name.className = 'live-name';
+          name.textContent = nameTxt;
+          left.appendChild(name);
+
+          const meta = document.createElement('span');
+          meta.className = 'live-meta';
+          meta.textContent = metaTxt;
+
+          li.append(left, meta);
+          return li;
+        };
+
+        // 1〜9番打順
+        orderEl.replaceChildren();
+        offTeam.lineup.forEach((pid, idx) => {
+          const p = ro.players[pid];
+          const d = st.batters[pid] || { ab: 0, h: 0, hr: 0 };
+          const cls = !r.over && idx === curIdx ? 'active' : (!r.over && idx === nextIdx ? 'next' : '');
+          const hrTxt = d.hr > 0 ? ` ${d.hr}本` : '';
+          const meta = `${d.h}/${d.ab}${hrTxt}`;
+          orderEl.appendChild(makeRow(cls, String(idx + 1), POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, meta));
+        });
+
+        // 登板中投手 ＋ ブルペン待機リリーフ
+        bpEl.replaceChildren();
+        const curP = ro.players[defTeam.pitcher];
+        if (curP) {
+          const pd = st.pitchers[curP.id] || { pitches: 0, so: 0 };
+          bpEl.appendChild(makeRow('pitching', '投', '現', `${curP.name} ${fmtCond(curP.condition)}`, `${pd.pitches}球 K${pd.so}`));
+        }
+        const bullpen = defTeam.bullpen || [];
+        if (bullpen.length) {
+          bullpen.slice(0, 6).forEach((pid) => {
+            const p = ro.players[pid];
+            if (!p) return;
+            bpEl.appendChild(makeRow('', '控', p.roleDetail || 'RP', `${p.name} ${fmtCond(p.condition)}`, `威${p.stats.stuff} 制${p.stats.control}`));
+          });
+        } else {
+          bpEl.appendChild(makeRow('', '', '', 'ブルペン待機なし', ''));
+        }
+
+        // 攻撃側 控え野手（代打候補）
+        benchEl.replaceChildren();
+        const bench = offTeam.bench || [];
+        if (bench.length) {
+          bench.slice(0, 5).forEach((pid) => {
+            const p = ro.players[pid];
+            if (!p) return;
+            benchEl.appendChild(makeRow('', '', POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, `ミ${p.stats.contact} パ${p.stats.power}`));
+          });
+        } else {
+          benchEl.appendChild(makeRow('', '', '', '控え野手なし', ''));
+        }
       };
 
       const buildTable = (tbl, headers, rows) => {
@@ -995,6 +1092,7 @@
       const render = () => {
         renderLineScore();
         renderMiniScore();
+        renderLiveRoster();
         renderTables();
 
         for (const btn of playBtns) btn.disabled = r.over;
