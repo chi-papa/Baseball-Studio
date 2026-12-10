@@ -50,7 +50,7 @@
 
       const populateTeamSelects = () => {
         const PRESET_TEAMS = window.BMK.PRESET_TEAMS || {};
-        const selA = $('selAway'), selH = $('selHome');
+        const selA = $('selAway'), selH =$('selHome');
         const prevA = selA.value || 'royal';
         const prevH = selH.value || 'meteor';
         selA.replaceChildren(); selH.replaceChildren();
@@ -76,6 +76,7 @@
       const stop = () => { clearInterval(timer); timer = null; $('bAuto').textContent = '自動再生'; };
       const fresh = () => {
         stop();
+        window.BMK.uiBusy = false;
         const PRESET_TEAMS = window.BMK.PRESET_TEAMS || {};
         const awayKey = $('selAway').value;
         const homeKey = $('selHome').value;
@@ -89,17 +90,20 @@
       populateTeamSelects();
 
       $('bNew').onclick = fresh;
-      $('bPitch').onclick = () => { stop(); k.sim.pitch(); };
-      $('bAtBat').onclick = () => { stop(); k.sim.atBat(); };
-      $('bGame').onclick = () => { stop(); k.sim.game(); };
-      $('bAuto').onclick = () => {
+      $('bPitch').onclick = () => { if (window.BMK.uiBusy) return; stop(); k.sim.pitch(); };$('bAtBat').onclick = () => {
+        if (window.BMK.uiBusy) return;
+        stop();
+        k.sim.atBat();
+      };
+      $('bGame').onclick = () => { stop(); window.BMK.uiBusy = false; k.sim.game(); };$('bAuto').onclick = () => {
         if (timer) return stop();
         if (k.get('rules').over) return;
         $('bAuto').textContent = '停止';
         const interval = parseInt($('autoSpeed').value, 10) || 1600;
         timer = setInterval(() => {
-          if (k.get('rules').over) stop();
-          else k.sim.pitch();
+          if (k.get('rules').over) return stop();
+          if (window.BMK.uiBusy) return;
+          k.sim.pitch();
         }, interval);
       };
       $('autoSpeed').onchange = () => {
@@ -128,14 +132,12 @@
 
       $('bExport').onclick = () => {
         stop();
-        $('saveBox').value = k.save.export();
-        $('out').textContent = '現在の状態をJSONテキストに書き出しました';
+        $('saveBox').value = k.save.export();$('out').textContent = '現在の状態をJSONテキストに書き出しました';
       };
       $('bImport').onclick = () => {
         stop();
         try {
-          k.save.import($('saveBox').value);
-          $('out').textContent = 'JSONテキストから試合状態を復元しました';
+          k.save.import($('saveBox').value);$('out').textContent = 'JSONテキストから試合状態を復元しました';
         } catch (e) {
           $('out').textContent = `復元エラー: ${e.message}`;
         }
@@ -149,12 +151,12 @@
         };
       };
 
-      $('bBulk').onclick = () => { $('out').textContent = tests.runBulk(100, seed(), getMatchupOpts()); };
-      $('bBulk1000').onclick = () => { $('out').textContent = tests.runBulk(1000, seed(), getMatchupOpts()); };
-      $('bRepro').onclick = () => { $('out').textContent = tests.runRepro(seed()); };
-      $('bSaveRepro').onclick = () => { $('out').textContent = tests.runSaveRepro(seed()); };
-      $('bBadSave').onclick = () => { $('out').textContent = tests.runBadSave(seed()); };
-      $('bScenario').onclick = () => { $('out').textContent = tests.runScenarios(); };
+      $('bBulk').onclick = () => {$('out').textContent = tests.runBulk(100, seed(), getMatchupOpts()); };
+      $('bBulk1000').onclick = () => {$('out').textContent = tests.runBulk(1000, seed(), getMatchupOpts()); };
+      $('bRepro').onclick = () => {$('out').textContent = tests.runRepro(seed()); };
+      $('bSaveRepro').onclick = () => {$('out').textContent = tests.runSaveRepro(seed()); };
+      $('bBadSave').onclick = () => {$('out').textContent = tests.runBadSave(seed()); };
+      $('bScenario').onclick = () => {$('out').textContent = tests.runScenarios(); };
 
       fresh();
     }
