@@ -27,6 +27,8 @@
 
       let animRaf = null;
       let hrFxRaf = null;
+      let changeTimer1 = null;
+      let changeTimer2 = null;
       let lastPlay = { text: 'プレイボール！', style: '' };
       let lastPitchHud = { type: '---', speed: '---' };
       let prevHalf = r.half;
@@ -36,6 +38,64 @@
       let pendingPitch = null;
       let pendingBatted = null;
       let pendingAtBat = null;
+
+      window.BMK.uiBusy = false;
+
+      // チェンジ幕間オーバーレイをフィールド内に生成
+      const stageEl = $('stadiumStage');
+      let changeOverlay = $('changeOverlay');
+      if (stageEl && !changeOverlay) {
+        changeOverlay = document.createElement('div');
+        changeOverlay.id = 'changeOverlay';
+        Object.assign(changeOverlay.style, {
+          position: 'absolute',
+          inset: '0',
+          zIndex: '9',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '4px',
+          background: 'rgba(6, 12, 22, 0.72)',
+          backdropFilter: 'blur(2px)',
+          opacity: '0',
+          pointerEvents: 'none',
+          transition: 'opacity 0.24s ease',
+        });
+
+        const title = document.createElement('div');
+        title.id = 'changeTitle';
+        Object.assign(title.style, {
+          fontSize: 'clamp(22px, 6vw, 34px)',
+          fontWeight: '900',
+          letterSpacing: '0.14em',
+          color: '#fde047',
+          textShadow: '0 2px 12px rgba(0,0,0,0.95)',
+        });
+        title.textContent = 'CHANGE!!';
+
+        const sub = document.createElement('div');
+        sub.id = 'changeSub';
+        Object.assign(sub.style, {
+          fontSize: 'clamp(12px, 3.2vw, 15px)',
+          fontWeight: '800',
+          color: '#f8fafc',
+          padding: '3px 12px',
+          borderRadius: '999px',
+          background: 'rgba(15, 23, 42, 0.85)',
+          border: '1px solid rgba(250, 204, 21, 0.45)',
+        });
+
+        changeOverlay.append(title, sub);
+        stageEl.appendChild(changeOverlay);
+      }
+
+      const clearChangeCurtain = () => {
+        if (changeTimer1) { clearTimeout(changeTimer1); changeTimer1 = null; }
+        if (changeTimer2) { clearTimeout(changeTimer2); changeTimer2 = null; }
+        if (changeOverlay) changeOverlay.style.opacity = '0';
+        window.BMK.uiBusy = false;
+      };
 
       const crowdDots = [];
       const crowdGroup = $('crowdDots');
@@ -85,7 +145,6 @@
         { x: 184, y: 280 },
       ];
 
-      // 10球種それぞれの軌跡カラー
       const PITCH_COLORS = {
         'ストレート':     '#e0f2fe',
         'カーブ':         '#c084fc',
@@ -571,6 +630,91 @@
         return { fielderNodes, offColor, defColor };
       };
 
+      const renderSideCard = (prefix, role, player, teamObj, orderLabel, st) => {
+        const badgeEl = $(`${prefix}TeamBadge`);
+        const lblEl = $(`${prefix}RoleLbl`);
+        const kEl = $(`${prefix}PitcherK`);
+        const nameEl = $(`${prefix}ActorName`);
+        const statsEl = $(`${prefix}ActorStats`);
+        const spriteEl = $(`${prefix}Sprite`);
+        if (!nameEl) return;
+
+        if (badgeEl) badgeEl.textContent = `${orderLabel} ${teamObj.name}`;
+
+        if (role === 'pitcher') {
+          const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
+          if (lblEl) { lblEl.textContent = '投手'; lblEl.className = 'lbl pit'; }
+          if (kEl) {
+            kEl.textContent = `K ${pStat.so}`;
+            kEl.style.display = 'block';
+          }
+          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)}`;
+        } else {
+          const bStat = st.batters[player.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
+          if (lblEl) { lblEl.textContent = '打者'; lblEl.className = 'lbl bat'; }
+          if (kEl) {
+            kEl.textContent = '';
+            kEl.style.display = 'none';
+          }
+          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
+          if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本`;
+        }
+        k.assets.renderActor(spriteEl, player, teamObj.color);
+      };
+
+      const renderCurrentMatchupCards = () => {
+        const ro = k.get('roster');
+        const st = k.get('stats');
+        const m = matchup(k);
+        if (r.half === 'top') {
+          renderSideCard('away', 'batter', m.batter, ro.teams.away, '先攻', st);
+          renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home, '後攻', st);
+        } else {
+          renderSideCard('away', 'pitcher', m.pitcher, ro.teams.away, '先攻', st);
+          renderSideCard('home', 'batter', m.batter, ro.teams.home, '後攻', st);
+        }
+      };
+
+      // チェンジのワンクッション幕間演出
+      const playChangeCurtain = () => {
+        clearChangeCurtain();
+        window.BMK.uiBusy = true;
+
+        const ro = k.get('roster');
+        const nextOff = r.half === 'top' ? ro.teams.away.name : ro.teams.home.name;
+        const inningTxt = `${r.inning}回${r.half === 'top' ? '表' : '裏'}`;
+
+        const subEl = $('changeSub');
+        if (subEl) subEl.textContent = `${inningTxt}　${nextOff}の攻撃`;
+        if (changeOverlay) changeOverlay.style.opacity = '1';
+
+        const banner = $('playBanner');
+        if (banner) {
+          banner.textContent = `チェンジ！ → ${inningTxt}`;
+          banner.className = 'play-banner out';
+        }
+
+        // 幕が出ている途中で攻守・打順・選手配置を新イニングへ切り替え
+        changeTimer1 = setTimeout(() => {
+          renderFieldActors(null);
+          renderCurrentMatchupCards();
+          renderLiveRoster();
+          $('inningBadge').textContent = inningTxt;
+          setLamps(lampsB, 0);
+          setLamps(lampsS, 0);
+          setLamps(lampsO, 0);
+        }, 680);
+
+        // ワンクッション終了後に幕を引いて操作・自動再生を再開
+        changeTimer2 = setTimeout(() => {
+          if (changeOverlay) changeOverlay.style.opacity = '0';
+          window.BMK.uiBusy = false;
+          changeTimer1 = null;
+          changeTimer2 = null;
+        }, 1400);
+      };
+
       const spawnBurstFx = (x, y, color, radius = 26, count = 8) => {
         const layer = $('actionFxLayer');
         if (!layer) return;
@@ -855,9 +999,10 @@
         hrFxRaf = requestAnimationFrame(tick);
       };
 
-      const playSequence = (pitchInfo, battedInfo, atBatInfo, snap) => {
+      const playSequence = (pitchInfo, battedInfo, atBatInfo, snap, isChangeAfter = false) => {
         if (animRaf) cancelAnimationFrame(animRaf);
         clearHrFx();
+        clearChangeCurtain();
 
         const pitchTrail = $('pitchTrail');
         const ballTrail = $('ballTrail');
@@ -898,6 +1043,8 @@
         const hitMs = hasHit ? (isHomer ? 1050 : (battedInfo.trajectory === 'grounder' ? 700 : 880)) : (isWalk ? 650 : 0);
         const throwMs = (hasHit && !isHomer) ? 520 : 0;
         const totalMs = pitchMs + hitMs + throwMs;
+
+        if (isChangeAfter) window.BMK.uiBusy = true;
 
         const { fielderNodes, offColor } = renderFieldActors(snap ? { ...snap, swingPose: false } : null);
         const pitcherNode = fielderNodes.P || null;
@@ -1092,51 +1239,25 @@
               spawnStrikeoutFx();
             }
             if (ballAura) ballAura.setAttribute('opacity', '0');
-            renderFieldActors(null);
             throwTrail.setAttribute('opacity', '0');
+
+            // チェンジのときは間髪入れず切り替えず、少し間を置いて幕間を挟む
+            if (isChangeAfter) {
+              setTimeout(() => {
+                playChangeCurtain();
+              }, isStrikeout ? 450 : 280);
+            } else {
+              renderFieldActors(null);
+            }
           }
         };
 
         animRaf = requestAnimationFrame(step);
       };
 
-      const renderSideCard = (prefix, role, player, teamObj, orderLabel, st) => {
-        const badgeEl = $(`${prefix}TeamBadge`);
-        const lblEl = $(`${prefix}RoleLbl`);
-        const kEl = $(`${prefix}PitcherK`);
-        const nameEl = $(`${prefix}ActorName`);
-        const statsEl = $(`${prefix}ActorStats`);
-        const spriteEl = $(`${prefix}Sprite`);
-        if (!nameEl) return;
-
-        if (badgeEl) badgeEl.textContent = `${orderLabel} ${teamObj.name}`;
-
-        if (role === 'pitcher') {
-          const pStat = st.pitchers[player.id] || { outs: 0, pitches: 0, so: 0, r: 0 };
-          if (lblEl) { lblEl.textContent = '投手'; lblEl.className = 'lbl pit'; }
-          if (kEl) {
-            kEl.textContent = `K ${pStat.so}`;
-            kEl.style.display = 'block';
-          }
-          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `防御率 ${fmtEra(pStat.r, pStat.outs)}`;
-        } else {
-          const bStat = st.batters[player.id] || { ab: 0, h: 0, hr: 0, rbi: 0 };
-          if (lblEl) { lblEl.textContent = '打者'; lblEl.className = 'lbl bat'; }
-          if (kEl) {
-            kEl.textContent = '';
-            kEl.style.display = 'none';
-          }
-          nameEl.textContent = `${player.name} ${fmtCond(player.condition)}`;
-          if (statsEl) statsEl.textContent = `打率 ${fmtAvg(bStat.h, bStat.ab)} / ${bStat.hr}本`;
-        }
-        k.assets.renderActor(spriteEl, player, teamObj.color);
-      };
-
       const render = () => {
         renderLineScore();
         renderMiniScore();
-        renderLiveRoster();
         renderTables();
 
         for (const btn of playBtns) btn.disabled = r.over;
@@ -1148,18 +1269,7 @@
           bgImg.style.display = 'block';
         }
 
-        if (r.over) {
-          const ro = k.get('roster');
-          const res = r.winner === 'draw' ? '引き分け' : (r.winner === 'home' ? `${ro.teams.home.name} 勝利` : `${ro.teams.away.name} 勝利`);
-          $('inningBadge').textContent = `試合終了（${res}）`;
-        } else {
-          $('inningBadge').textContent = `${r.inning}回${r.half === 'top' ? '表' : '裏'}`;
-        }
-
-        // 3アウトで攻守交代したら「チェンジ！」を表示
-        if (!r.over && (r.half !== prevHalf || r.inning !== prevInning)) {
-          lastPlay = { text: 'チェンジ！', style: 'out' };
-        }
+        const isChange = !r.over && (r.half !== prevHalf || r.inning !== prevInning);
         prevHalf = r.half;
         prevInning = r.inning;
 
@@ -1171,22 +1281,6 @@
         const psEl = $('pitchSpeedVal');
         if (ptEl) ptEl.textContent = lastPitchHud.type;
         if (psEl) psEl.textContent = String(lastPitchHud.speed);
-
-        setLamps(lampsB, r.over ? 0 : r.balls);
-        setLamps(lampsS, r.over ? 0 : r.strikes);
-        setLamps(lampsO, r.over ? 0 : r.outs);
-
-        const ro = k.get('roster');
-        const st = k.get('stats');
-        const m = matchup(k);
-
-        if (r.half === 'top') {
-          renderSideCard('away', 'batter', m.batter, ro.teams.away, '先攻', st);
-          renderSideCard('home', 'pitcher', m.pitcher, ro.teams.home, '後攻', st);
-        } else {
-          renderSideCard('away', 'pitcher', m.pitcher, ro.teams.away, '先攻', st);
-          renderSideCard('home', 'batter', m.batter, ro.teams.home, '後攻', st);
-        }
 
         $('speechSpeaker').textContent = k.dialogue.last.speaker;
         $('speechText').textContent = k.dialogue.last.text;
@@ -1200,8 +1294,37 @@
           pendingBatted = null;
           pendingAtBat = null;
           prePlaySnap = null;
-          playSequence(pInfo, bInfo, aInfo, snap);
+
+          if (!isChange) {
+            if (r.over) {
+              const ro = k.get('roster');
+              const res = r.winner === 'draw' ? '引き分け' : (r.winner === 'home' ? `${ro.teams.home.name} 勝利` : `${ro.teams.away.name} 勝利`);
+              $('inningBadge').textContent = `試合終了（${res}）`;
+            } else {
+              $('inningBadge').textContent = `${r.inning}回${r.half === 'top' ? '表' : '裏'}`;
+            }
+            setLamps(lampsB, r.over ? 0 : r.balls);
+            setLamps(lampsS, r.over ? 0 : r.strikes);
+            setLamps(lampsO, r.over ? 0 : r.outs);
+            renderCurrentMatchupCards();
+            renderLiveRoster();
+          }
+
+          playSequence(pInfo, bInfo, aInfo, snap, isChange);
         } else {
+          clearChangeCurtain();
+          if (r.over) {
+            const ro = k.get('roster');
+            const res = r.winner === 'draw' ? '引き分け' : (r.winner === 'home' ? `${ro.teams.home.name} 勝利` : `${ro.teams.away.name} 勝利`);
+            $('inningBadge').textContent = `試合終了（${res}）`;
+          } else {
+            $('inningBadge').textContent = `${r.inning}回${r.half === 'top' ? '表' : '裏'}`;
+          }
+          setLamps(lampsB, r.over ? 0 : r.balls);
+          setLamps(lampsS, r.over ? 0 : r.strikes);
+          setLamps(lampsO, r.over ? 0 : r.outs);
+          renderCurrentMatchupCards();
+          renderLiveRoster();
           renderFieldActors(null);
         }
       };
@@ -1273,6 +1396,7 @@
       k.on('STATE_RESTORED', () => {
         if (animRaf) cancelAnimationFrame(animRaf);
         clearHrFx();
+        clearChangeCurtain();
         prevHalf = r.half;
         prevInning = r.inning;
         lastPlay = { text: r.over ? '試合終了（復元）' : 'セーブデータ復元完了', style: '' };
