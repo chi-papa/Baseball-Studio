@@ -7,6 +7,12 @@
     LABEL, PITCH_LABEL, calcDefenseRating, getFieldersMap, matchup,
   } = window.BMK;
 
+  const PITCH_SHORT = {
+    straight: '直', curve: 'カ', shoot: 'シｭ', fork: 'フ',
+    changeup: 'チ', slider: 'ス', sinker: 'シﾝ', twoseam: 'ツ',
+    knuckle: 'ナ', slowcurve: '遅カ',
+  };
+
   const ui = {
     name: 'ui',
     requires: ['rules', 'stats', 'assets', 'dialogue'],
@@ -23,6 +29,8 @@
       let hrFxRaf = null;
       let lastPlay = { text: 'プレイボール！', style: '' };
       let lastPitchHud = { type: '---', speed: '---' };
+      let prevHalf = r.half;
+      let prevInning = r.inning;
 
       let prePlaySnap = null;
       let pendingPitch = null;
@@ -38,6 +46,7 @@
           const cx = 34 + t * 532;
           const arch = Math.sin(t * Math.PI) * 145;
           const cy = 152 - arch + ((i * 7) % 14);
+          if (cx > 238 && cx < 362 && cy < 56) continue;
           const dot = document.createElementNS(ns, 'rect');
           dot.setAttribute('x', cx.toFixed(1));
           dot.setAttribute('y', cy.toFixed(1));
@@ -76,13 +85,18 @@
         { x: 184, y: 280 },
       ];
 
+      // 10球種それぞれの軌跡カラー
       const PITCH_COLORS = {
         'ストレート':     '#e0f2fe',
-        'スライダー':     '#38bdf8',
         'カーブ':         '#c084fc',
+        'シュート':       '#f472b6',
         'フォーク':       '#34d399',
         'チェンジアップ': '#fb923c',
-        'シュート':       '#f472b6',
+        'スライダー':     '#38bdf8',
+        'シンカー':       '#2dd4bf',
+        'ツーシーム':     '#fda4af',
+        'ナックル':       '#fde047',
+        'スローカーブ':   '#a78bfa',
       };
 
       const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
@@ -114,6 +128,15 @@
       const fmtK9 = (so, outs) => {
         if (!outs) return '-.--';
         return ((so * 27) / outs).toFixed(2);
+      };
+      const fmtArsenal = (pitches) => {
+        if (!isObj(pitches)) return '-';
+        return Object.entries(pitches)
+          .filter(([, v]) => v > 0)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([key, v]) => `${PITCH_SHORT[key] || key}${v}`)
+          .join(' ');
       };
 
       const setLamps = (els, count) => {
@@ -264,7 +287,7 @@
           bullpen.slice(0, 6).forEach((pid) => {
             const p = ro.players[pid];
             if (!p) return;
-            bpEl.appendChild(makeRow('', '控', p.roleDetail || 'RP', `${p.name} ${fmtCond(p.condition)}`, `威${p.stats.stuff} 制${p.stats.control}`));
+            bpEl.appendChild(makeRow('', '控', p.roleDetail || 'RP', `${p.name} ${fmtCond(p.condition)}`, `威${p.stats.stuff} 回${p.stats.spin ?? 50}`));
           });
         } else {
           bpEl.appendChild(makeRow('', '', '', 'ブルペン待機なし', ''));
@@ -276,7 +299,7 @@
           bench.slice(0, 5).forEach((pid) => {
             const p = ro.players[pid];
             if (!p) return;
-            benchEl.appendChild(makeRow('', '', POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, `ミ${p.stats.contact} パ${p.stats.power}`));
+            benchEl.appendChild(makeRow('', '', POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, `ミ${p.stats.contact} 長${p.stats.power}`));
           });
         } else {
           benchEl.appendChild(makeRow('', '', '', '控え野手なし', ''));
@@ -363,18 +386,21 @@
           const defRows = allIds.map((pid) => {
             const p = ro.players[pid];
             const mainStat = p.role === 'pitcher'
-              ? `威${p.stats.stuff}/制${p.stats.control}`
-              : `ミ${p.stats.contact}/パ${p.stats.power}`;
+              ? `威${p.stats.stuff}/制${p.stats.control}/回${p.stats.spin ?? 50}`
+              : `ミ${p.stats.contact}/長${p.stats.power}/速${p.stats.exitVelo ?? 50}`;
+            const subStat = p.role === 'pitcher'
+              ? `ピンチ${p.stats.pinch ?? 50} | ${fmtArsenal(p.pitches)}`
+              : `チャ${p.stats.chance ?? 50}/圧${p.stats.pressure ?? 50}/バ${p.stats.bunt ?? 50}`;
             return [
               { pos: p.pos, name: `${p.name}(${p.age})` },
               `${p.rank || 'B'}/${p.roleDetail || '-'}`,
               fmtCond(p.condition),
               mainStat,
-              `守${calcDefenseRating(p, p.pos)}/走${p.stats.speed}`,
+              subStat,
               fmtTraits(p.traits),
             ];
           });
-          buildTable($(defId), ['位置/選手', '格/枠', '調子', '主要能力', '守備/走力', '特殊能力'], defRows);
+          buildTable($(defId), ['位置/選手', '格/枠', '調子', '主要能力', '詳細/持ち球', '特殊能力'], defRows);
         }
 
         const draftTbl = $('draftTbl');
@@ -399,7 +425,6 @@
         }
       };
 
-      // 16x16高密度ドット絵＋ポーズ差替スロット付き選手ノード
       const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false, opts = {}) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
@@ -716,7 +741,7 @@
         const fxLayer = $('hrFxLayer');
         if (fxLayer) fxLayer.replaceChildren();
         const stand = $('standArc');
-        if (stand) stand.setAttribute('fill', '#243240');
+        if (stand) stand.setAttribute('fill', '#1e2b38');
         for (const c of crowdDots) c.el.setAttribute('y', c.y.toFixed(1));
         const stage = $('stadiumStage');
         if (stage) stage.classList.remove('hr-shake');
@@ -790,7 +815,7 @@
 
           if (stand) {
             const flash = Math.sin(elapsed * 0.025) > 0;
-            stand.setAttribute('fill', p < 0.85 ? (flash ? '#473619' : '#2e3f52') : '#243240');
+            stand.setAttribute('fill', p < 0.85 ? (flash ? '#473619' : '#2e3f52') : '#1e2b38');
           }
           for (const c of crowdDots) {
             const jump = p < 0.9 ? Math.abs(Math.sin(elapsed * 0.018 + c.phase)) * 7 : 0;
@@ -862,7 +887,7 @@
         pitchTrail.setAttribute('stroke', pitchColor);
         if (ballAura) ballAura.setAttribute('opacity', isFirePitch ? '0.9' : '0');
 
-        const pitchMs = Math.round(Math.max(300, Math.min(520, 610 - (spd - 108) * 4.4)));
+        const pitchMs = Math.round(Math.max(300, Math.min(580, 620 - (spd - 95) * 4.1)));
 
         const hasHit = Boolean(battedInfo && typeof battedInfo.tx === 'number');
         const isHomer = battedInfo?.trajectory === 'homer';
@@ -936,7 +961,6 @@
             const pt = Math.min(1, elapsed / pitchMs);
             const cur = cubic(pStart, c1, c2, pEnd, pt);
 
-            // 投手の踏み込み＆投球フォーム切替
             if (pitcherNode) {
               if (!pitcherThrew && pt >= 0.15) {
                 pitcherThrew = true;
@@ -990,7 +1014,6 @@
             const postElapsed = elapsed - pitchMs;
             const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
 
-            // 走者の2コマ交互アニメーション＋足元の砂煙
             const emitDust = (now - lastDustMs) > 130 && runT < 0.95;
             if (emitDust) lastDustMs = now;
             for (const ra of runnerActors) {
@@ -1133,6 +1156,13 @@
           $('inningBadge').textContent = `${r.inning}回${r.half === 'top' ? '表' : '裏'}`;
         }
 
+        // 3アウトで攻守交代したら「チェンジ！」を表示
+        if (!r.over && (r.half !== prevHalf || r.inning !== prevInning)) {
+          lastPlay = { text: 'チェンジ！', style: 'out' };
+        }
+        prevHalf = r.half;
+        prevInning = r.inning;
+
         const banner = $('playBanner');
         banner.textContent = lastPlay.text;
         banner.className = 'play-banner' + (lastPlay.style ? ` ${lastPlay.style}` : '');
@@ -1243,6 +1273,8 @@
       k.on('STATE_RESTORED', () => {
         if (animRaf) cancelAnimationFrame(animRaf);
         clearHrFx();
+        prevHalf = r.half;
+        prevInning = r.inning;
         lastPlay = { text: r.over ? '試合終了（復元）' : 'セーブデータ復元完了', style: '' };
         pendingPitch = null;
         pendingBatted = null;
