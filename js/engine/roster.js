@@ -6,6 +6,13 @@
     FIELD_POSITIONS, LINEUP_POSITIONS, PERSONALITIES, GROWTH_TYPES,
   } = window.BMK;
 
+  const PITCH_KEYS = [
+    'straight', 'curve', 'shoot', 'fork', 'changeup',
+    'slider', 'sinker', 'twoseam', 'knuckle', 'slowcurve',
+  ];
+
+  const clamp100 = (v) => Math.max(0, Math.min(100, Math.round(v)));
+
   const roster = {
     name: 'roster',
     init(k) {
@@ -20,6 +27,45 @@
         return 2;
       };
 
+      // 投手の10球種能力を自動生成（ストレートのほか、3〜5球種を主力持ち球として割り振り）
+      const generatePitchArsenal = (stuff, control, traits, overridesPitches) => {
+        const pitches = {};
+        const baseStraight = clamp100(stuff * 0.75 + 15 + (k.rng() - 0.5) * 14);
+        pitches.straight = baseStraight;
+
+        const breakingKeys = PITCH_KEYS.slice(1);
+        // 持ち球の個数（3〜5個）
+        const count = 3 + Math.floor(k.rng() * 3);
+        const chosen = new Set();
+        while (chosen.size < count) {
+          chosen.add(breakingKeys[Math.floor(k.rng() * breakingKeys.length)]);
+        }
+
+        for (const key of breakingKeys) {
+          if (chosen.has(key)) {
+            const val = (stuff * 0.45 + control * 0.35) + (k.rng() - 0.35) * 34;
+            pitches[key] = clamp100(Math.max(25, val));
+          } else {
+            // 持ち球以外は0（投げない）
+            pitches[key] = 0;
+          }
+        }
+
+        if (Array.isArray(traits) && traits.includes('groundballer')) {
+          pitches.sinker = Math.max(pitches.sinker, clamp100(55 + k.rng() * 30));
+          pitches.twoseam = Math.max(pitches.twoseam, clamp100(55 + k.rng() * 30));
+        }
+
+        if (isObj(overridesPitches)) {
+          for (const key of PITCH_KEYS) {
+            if (typeof overridesPitches[key] === 'number') {
+              pitches[key] = clamp100(overridesPitches[key]);
+            }
+          }
+        }
+        return pitches;
+      };
+
       const players = Object.create(null);
       let seq = 1;
 
@@ -28,6 +74,41 @@
         const growthType = overrides.growthType || pickFrom(GROWTH_TYPES);
         const peakAge = growthType === 'early' ? 25 : (growthType === 'late' ? 31 : 28);
         const pos = overrides.pos || (role === 'pitcher' ? 'P' : 'CF');
+        const traits = Array.isArray(overrides.traits) ? [...overrides.traits] : [];
+        const ovStats = overrides.stats || {};
+
+        let stats;
+        let pitches = null;
+
+        if (role === 'pitcher') {
+          const control = ovStats.control ?? rate();
+          const stuff = ovStats.stuff ?? rate();
+          const stamina = ovStats.stamina ?? rate();
+          const spin = ovStats.spin ?? clamp100(stuff * 0.65 + 18 + (k.rng() - 0.5) * 24);
+          const pinch = ovStats.pinch ?? clamp100(45 + (traits.includes('ice_veins') ? 28 : 0) + (k.rng() - 0.5) * 40);
+          stats = {
+            control, stuff, stamina, spin, pinch,
+            fielding: ovStats.fielding ?? rate(),
+            arm: ovStats.arm ?? rate(),
+            speed: ovStats.speed ?? rate(),
+          };
+          pitches = generatePitchArsenal(stuff, control, traits, overrides.pitches);
+        } else {
+          const contact = ovStats.contact ?? rate();
+          const power = ovStats.power ?? rate();
+          const eye = ovStats.eye ?? rate();
+          const exitVelo = ovStats.exitVelo ?? clamp100(power * 0.72 + contact * 0.18 + (k.rng() - 0.5) * 18);
+          const bunt = ovStats.bunt ?? clamp100(45 + (100 - power) * 0.25 + (k.rng() - 0.5) * 32);
+          const chance = ovStats.chance ?? clamp100(45 + (traits.includes('clutch') ? 28 : 0) + (k.rng() - 0.5) * 40);
+          const pressure = ovStats.pressure ?? clamp100(45 + (traits.includes('clutch') ? 20 : 0) + (k.rng() - 0.5) * 42);
+          stats = {
+            contact, power, exitVelo, bunt, chance, pressure, eye,
+            fielding: ovStats.fielding ?? rate(),
+            arm: ovStats.arm ?? rate(),
+            speed: ovStats.speed ?? rate(),
+          };
+        }
+
         const base = {
           id,
           name,
@@ -45,19 +126,10 @@
             spriteId: overrides.spriteId || (role === 'pitcher' ? 'pitcher_default' : 'batter_default'),
             teamColor: teamId || 'fa',
           },
-          stats: role === 'pitcher'
-            ? {
-                control: rate(), stuff: rate(), stamina: rate(),
-                fielding: rate(), arm: rate(), speed: rate(),
-                ...(overrides.stats || {}),
-              }
-            : {
-                contact: rate(), power: rate(), eye: rate(),
-                fielding: rate(), arm: rate(), speed: rate(),
-                ...(overrides.stats || {}),
-              },
+          stats,
+          pitches,
           personality: overrides.personality || pickFrom(PERSONALITIES),
-          traits: Array.isArray(overrides.traits) ? [...overrides.traits] : [],
+          traits,
           dialogueOverrides: isObj(overrides.dialogueOverrides) ? safeClone(overrides.dialogueOverrides) : {},
           lifecycle: { growthType, peakAge, exp: 0, status: 'active' },
           contract: { teamId: teamId || null, salary: 2000, yearsLeft: 2, serviceYears: 1 },
@@ -88,6 +160,7 @@
             growthType: m.growthType,
             traits: m.traits,
             stats: m.stats,
+            pitches: m.pitches,
             dialogueOverrides: m.dialogueOverrides,
           });
 
@@ -145,6 +218,7 @@
         isFiniteNumIn(p.stats.arm, 0, 100) &&
         isFiniteNumIn(p.stats.speed, 0, 100) &&
         Object.values(p.stats).every((v) => isFiniteNumIn(v, 0, 100)) &&
+        (p.pitches === null || p.pitches === undefined || (isObj(p.pitches) && Object.values(p.pitches).every((v) => isFiniteNumIn(v, 0, 100)))) &&
         PERSONALITIES.includes(p.personality) &&
         isObj(p.lifecycle) && (p.lifecycle.status === 'active' || p.lifecycle.status === 'retired');
 
