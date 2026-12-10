@@ -8,9 +8,55 @@
   } = window.BMK;
 
   const PITCH_SHORT = {
-    straight: '直', curve: 'カ', shoot: 'シｭ', fork: 'フ',
-    changeup: 'チ', slider: 'ス', sinker: 'シﾝ', twoseam: 'ツ',
+    straight: '直', curve: 'カ', shoot: 'シュ', fork: 'フ',
+    changeup: 'チ', slider: 'ス', sinker: 'シン', twoseam: 'ツ',
     knuckle: 'ナ', slowcurve: '遅カ',
+  };
+
+  // 数値(0-100) → SS〜E ランク変換＆カラー
+  const toGrade = (v) => {
+    const n = Number(v ?? 50);
+    if (n >= 95) return 'SS';
+    if (n >= 85) return 'S';
+    if (n >= 75) return 'A';
+    if (n >= 65) return 'B';
+    if (n >= 50) return 'C';
+    if (n >= 35) return 'D';
+    return 'E';
+  };
+
+  const GRADE_COLOR = {
+    SS: '#f472b6',
+    S:  '#fb7185',
+    A:  '#fb923c',
+    B:  '#facc15',
+    C:  '#4ade80',
+    D:  '#60a5fa',
+    E:  '#94a3b8',
+  };
+
+  // ラベル＋色付きランクの断片を作成（テーブル・ライブ一覧用）
+  const createStatFrag = (items) => {
+    const frag = document.createDocumentFragment();
+    items.forEach((item, idx) => {
+      if (idx > 0) frag.appendChild(document.createTextNode(' '));
+      if (item.label) {
+        const lbl = document.createElement('span');
+        lbl.textContent = item.label;
+        lbl.style.color = '#94a3b8';
+        frag.appendChild(lbl);
+      }
+      const g = toGrade(item.val);
+      const valEl = document.createElement('span');
+      valEl.textContent = g;
+      valEl.style.color = GRADE_COLOR[g];
+      valEl.style.fontWeight = '900';
+      if (g === 'SS') {
+        valEl.style.textShadow = '0 0 6px rgba(244,114,182,0.75)';
+      }
+      frag.appendChild(valEl);
+    });
+    return frag;
   };
 
   const ui = {
@@ -188,14 +234,13 @@
         if (!outs) return '-.--';
         return ((so * 27) / outs).toFixed(2);
       };
-      const fmtArsenal = (pitches) => {
-        if (!isObj(pitches)) return '-';
+      const getTopArsenalItems = (pitches) => {
+        if (!isObj(pitches)) return [];
         return Object.entries(pitches)
           .filter(([, v]) => v > 0)
           .sort((a, b) => b[1] - a[1])
           .slice(0, 4)
-          .map(([key, v]) => `${PITCH_SHORT[key] || key}${v}`)
-          .join(' ');
+          .map(([key, v]) => ({ label: PITCH_SHORT[key] || key, val: v }));
       };
 
       const setLamps = (els, count) => {
@@ -294,7 +339,7 @@
         const benchTitle = $('liveBenchTitle');
         if (benchTitle) benchTitle.textContent = `控え野手：${offTeam.name}`;
 
-        const makeRow = (cls, numTxt, posTxt, nameTxt, metaTxt) => {
+        const makeRow = (cls, numTxt, posTxt, nameTxt, metaContent) => {
           const li = document.createElement('li');
           li.className = 'live-item' + (cls ? ` ${cls}` : '');
 
@@ -319,7 +364,11 @@
 
           const meta = document.createElement('span');
           meta.className = 'live-meta';
-          meta.textContent = metaTxt;
+          if (metaContent instanceof Node) {
+            meta.appendChild(metaContent);
+          } else {
+            meta.textContent = String(metaContent || '');
+          }
 
           li.append(left, meta);
           return li;
@@ -346,7 +395,11 @@
           bullpen.slice(0, 6).forEach((pid) => {
             const p = ro.players[pid];
             if (!p) return;
-            bpEl.appendChild(makeRow('', '控', p.roleDetail || 'RP', `${p.name} ${fmtCond(p.condition)}`, `威${p.stats.stuff} 回${p.stats.spin ?? 50}`));
+            const metaFrag = createStatFrag([
+              { label: '威', val: p.stats.stuff },
+              { label: '回', val: p.stats.spin ?? 50 },
+            ]);
+            bpEl.appendChild(makeRow('', '控', p.roleDetail || 'RP', `${p.name} ${fmtCond(p.condition)}`, metaFrag));
           });
         } else {
           bpEl.appendChild(makeRow('', '', '', 'ブルペン待機なし', ''));
@@ -358,7 +411,11 @@
           bench.slice(0, 5).forEach((pid) => {
             const p = ro.players[pid];
             if (!p) return;
-            benchEl.appendChild(makeRow('', '', POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, `ミ${p.stats.contact} 長${p.stats.power}`));
+            const metaFrag = createStatFrag([
+              { label: 'ミ', val: p.stats.contact },
+              { label: '長', val: p.stats.power },
+            ]);
+            benchEl.appendChild(makeRow('', '', POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, metaFrag));
           });
         } else {
           benchEl.appendChild(makeRow('', '', '', '控え野手なし', ''));
@@ -383,7 +440,9 @@
           const tr = document.createElement('tr');
           for (const cell of row) {
             const td = document.createElement('td');
-            if (isObj(cell) && cell.pos) {
+            if (cell instanceof Node) {
+              td.appendChild(cell);
+            } else if (isObj(cell) && cell.pos) {
               const tag = document.createElement('span');
               tag.className = 'pos-tag';
               tag.textContent = POS_LABEL[cell.pos] || cell.pos;
@@ -444,18 +503,33 @@
           });
           const defRows = allIds.map((pid) => {
             const p = ro.players[pid];
-            const mainStat = p.role === 'pitcher'
-              ? `威${p.stats.stuff}/制${p.stats.control}/回${p.stats.spin ?? 50}`
-              : `ミ${p.stats.contact}/長${p.stats.power}/速${p.stats.exitVelo ?? 50}`;
-            const subStat = p.role === 'pitcher'
-              ? `ピンチ${p.stats.pinch ?? 50} | ${fmtArsenal(p.pitches)}`
-              : `チャ${p.stats.chance ?? 50}/圧${p.stats.pressure ?? 50}/バ${p.stats.bunt ?? 50}`;
+            const mainFrag = p.role === 'pitcher'
+              ? createStatFrag([
+                  { label: '威', val: p.stats.stuff },
+                  { label: '制', val: p.stats.control },
+                  { label: '回', val: p.stats.spin ?? 50 },
+                ])
+              : createStatFrag([
+                  { label: 'ミ', val: p.stats.contact },
+                  { label: '長', val: p.stats.power },
+                  { label: '速', val: p.stats.exitVelo ?? 50 },
+                ]);
+            const subFrag = p.role === 'pitcher'
+              ? createStatFrag([
+                  { label: 'ピ', val: p.stats.pinch ?? 50 },
+                  ...getTopArsenalItems(p.pitches),
+                ])
+              : createStatFrag([
+                  { label: 'チャ', val: p.stats.chance ?? 50 },
+                  { label: '圧', val: p.stats.pressure ?? 50 },
+                  { label: 'バ', val: p.stats.bunt ?? 50 },
+                ]);
             return [
               { pos: p.pos, name: `${p.name}(${p.age})` },
               `${p.rank || 'B'}/${p.roleDetail || '-'}`,
               fmtCond(p.condition),
-              mainStat,
-              subStat,
+              mainFrag,
+              subFrag,
               fmtTraits(p.traits),
             ];
           });
@@ -468,14 +542,22 @@
           const rankOrder = { S: 0, A: 1, B: 2, C: 3, D: 4 };
           const sorted = pool.slice().sort((a, b) => (rankOrder[a.rank] ?? 9) - (rankOrder[b.rank] ?? 9)).slice(0, 50);
           const rows = sorted.map((p) => {
-            const mainStat = p.role === 'pitcher'
-              ? `威${p.stats.stuff}/制${p.stats.control}/ス${p.stats.stamina}`
-              : `ミ${p.stats.contact}/パ${p.stats.power}/走${p.stats.speed}`;
+            const mainFrag = p.role === 'pitcher'
+              ? createStatFrag([
+                  { label: '威', val: p.stats.stuff },
+                  { label: '制', val: p.stats.control },
+                  { label: 'ス', val: p.stats.stamina },
+                ])
+              : createStatFrag([
+                  { label: 'ミ', val: p.stats.contact },
+                  { label: '長', val: p.stats.power },
+                  { label: '走', val: p.stats.speed },
+                ]);
             return [
               { pos: p.pos, name: `${p.name}(${p.age})` },
               p.rank,
               p.role === 'pitcher' ? '投手' : '野手',
-              mainStat,
+              mainFrag,
               fmtTraits(p.traits),
               p.bio || '-',
             ];
@@ -484,7 +566,8 @@
         }
       };
 
-      const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false, opts = {}) => {
+      // フィールド上の選手プレート（サブ表示もランク＋色分け対応）
+      const createFieldPlayerNode = (x, y, color, role, badgeText, subSpec, pose = 'idle', isHot = false, opts = {}) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
 
@@ -519,12 +602,13 @@
         g.appendChild(iconSlot);
         g._setSprite = setSprite;
 
+        const hasSub = Boolean(subSpec && subSpec.text);
         const plateW = Math.max(68, badgeText.length * 11.4 + 14);
         const plate = document.createElementNS(ns, 'rect');
         plate.setAttribute('x', (-plateW / 2).toFixed(1));
         plate.setAttribute('y', '4');
         plate.setAttribute('width', plateW.toFixed(1));
-        plate.setAttribute('height', subText ? '30' : '20');
+        plate.setAttribute('height', hasSub ? '30' : '20');
         plate.setAttribute('rx', '4');
         plate.setAttribute('fill', 'rgba(15, 23, 42, 0.88)');
         plate.setAttribute('stroke', isHot ? 'rgba(250,204,21,0.6)' : 'rgba(255,255,255,0.26)');
@@ -541,15 +625,16 @@
         txt.textContent = badgeText;
         g.appendChild(txt);
 
-        if (subText) {
+        if (hasSub) {
           const sub = document.createElementNS(ns, 'text');
           sub.setAttribute('x', '0');
           sub.setAttribute('y', '30');
           sub.setAttribute('text-anchor', 'middle');
-          sub.setAttribute('fill', '#fbbf24');
-          sub.setAttribute('font-size', '9.5');
+          sub.setAttribute('fill', subSpec.color || '#fbbf24');
+          sub.setAttribute('font-size', '10');
+          sub.setAttribute('font-weight', '800');
           sub.setAttribute('font-family', 'ui-monospace, monospace');
-          sub.textContent = subText;
+          sub.textContent = subSpec.text;
           g.appendChild(sub);
         }
         return g;
@@ -571,6 +656,7 @@
           const coord = POS_COORDS[pos];
           if (!p || !coord) continue;
           const totalDef = calcDefenseRating(p, pos);
+          const defG = toGrade(totalDef);
           const role = pos === 'P' ? 'pitcher' : (pos === 'C' ? 'catcher' : 'fielder');
           const node = createFieldPlayerNode(
             coord.x,
@@ -578,7 +664,7 @@
             defColor,
             role,
             `${POS_LABEL[pos]} ${p.name}`,
-            `守${totalDef} ${fmtCond(p.condition)}`,
+            { text: `守${defG} ${fmtCond(p.condition)}`, color: GRADE_COLOR[defG] },
             'idle',
             p.condition === 2
           );
@@ -594,13 +680,14 @@
           if (!runObj) continue;
           const p = ro.players[runObj.id];
           const bc = BASE_COORDS[i];
+          const spdG = p ? toGrade(p.stats.speed) : '';
           const node = createFieldPlayerNode(
             bc.x,
             bc.y,
             offColor,
             'runner',
             `${i + 1}走 ${runObj.name}`,
-            p ? `走${p.stats.speed}` : '',
+            p ? { text: `走${spdG}`, color: GRADE_COLOR[spdG] } : null,
             'run2',
             p?.condition === 2
           );
@@ -612,9 +699,11 @@
         const drawBatter = (b, swingPose) => {
           const isLeft = b.bats === 'L';
           const bx = isLeft ? 324 : 276;
+          const spdG = toGrade(b.stats.speed);
           return createFieldPlayerNode(
             bx, 362, offColor, 'batter',
-            b.name, `走${b.stats.speed} ${fmtCond(b.condition)}`,
+            b.name,
+            { text: `走${spdG} ${fmtCond(b.condition)}`, color: GRADE_COLOR[spdG] },
             swingPose ? 'swing' : 'idle',
             b.condition === 2,
             { flip: isLeft }
@@ -676,7 +765,6 @@
         }
       };
 
-      // チェンジのワンクッション幕間演出
       const playChangeCurtain = () => {
         clearChangeCurtain();
         window.BMK.uiBusy = true;
@@ -695,7 +783,6 @@
           banner.className = 'play-banner out';
         }
 
-        // 幕が出ている途中で攻守・打順・選手配置を新イニングへ切り替え
         changeTimer1 = setTimeout(() => {
           renderFieldActors(null);
           renderCurrentMatchupCards();
@@ -706,7 +793,6 @@
           setLamps(lampsO, 0);
         }, 680);
 
-        // ワンクッション終了後に幕を引いて操作・自動再生を再開
         changeTimer2 = setTimeout(() => {
           if (changeOverlay) changeOverlay.style.opacity = '0';
           window.BMK.uiBusy = false;
@@ -1095,7 +1181,7 @@
           if (hasHit || isWalk) $('batterLayer').replaceChildren();
           for (const ra of runnerAnims) {
             const p0 = BASE_PATH[ra.from];
-            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'runner', ra.name, '', 'run1', ra.isHot);
+            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'runner', ra.name, null, 'run1', ra.isHot);
             runnersLayer.appendChild(node);
             runnerActors.push({ ...ra, el: node, frame: 'run1' });
           }
@@ -1140,8 +1226,11 @@
                 bLayer.replaceChildren();
                 const b = snap.batter;
                 const isLeft = b.bats === 'L';
+                const spdG = toGrade(b.stats.speed);
                 bLayer.appendChild(createFieldPlayerNode(
-                  isLeft ? 324 : 276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing', b.condition === 2, { flip: isLeft }
+                  isLeft ? 324 : 276, 362, offColor, 'batter', b.name,
+                  { text: `走${spdG}`, color: GRADE_COLOR[spdG] },
+                  'swing', b.condition === 2, { flip: isLeft }
                 ));
                 spawnBurstFx(300, 358, isHomer ? '#fde047' : '#ffffff', isHomer ? 42 : 22, isHomer ? 12 : 7);
               }
@@ -1241,7 +1330,6 @@
             if (ballAura) ballAura.setAttribute('opacity', '0');
             throwTrail.setAttribute('opacity', '0');
 
-            // チェンジのときは間髪入れず切り替えず、少し間を置いて幕間を挟む
             if (isChangeAfter) {
               setTimeout(() => {
                 playChangeCurtain();
