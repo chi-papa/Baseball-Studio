@@ -189,7 +189,6 @@
         el.append(aTag, aNum, sep, hNum, hTag);
       };
 
-      // ライブ打順＆ブルペン表示（攻撃中の1〜9番 ＋ 守備側の登板中＆リリーフ ＋ 代打控え）
       const renderLiveRoster = () => {
         const orderEl = $('liveOrderList');
         const bpEl = $('liveBullpenList');
@@ -244,7 +243,6 @@
           return li;
         };
 
-        // 1〜9番打順
         orderEl.replaceChildren();
         offTeam.lineup.forEach((pid, idx) => {
           const p = ro.players[pid];
@@ -255,7 +253,6 @@
           orderEl.appendChild(makeRow(cls, String(idx + 1), POS_LABEL[p.pos] || p.pos, `${p.name} ${fmtCond(p.condition)}`, meta));
         });
 
-        // 登板中投手 ＋ ブルペン待機リリーフ
         bpEl.replaceChildren();
         const curP = ro.players[defTeam.pitcher];
         if (curP) {
@@ -273,7 +270,6 @@
           bpEl.appendChild(makeRow('', '', '', 'ブルペン待機なし', ''));
         }
 
-        // 攻撃側 控え野手（代打候補）
         benchEl.replaceChildren();
         const bench = offTeam.bench || [];
         if (bench.length) {
@@ -403,7 +399,8 @@
         }
       };
 
-      const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false) => {
+      // 16x16高密度ドット絵＋ポーズ差替スロット付き選手ノード
+      const createFieldPlayerNode = (x, y, color, role, badgeText, subText, pose = 'idle', isHot = false, opts = {}) => {
         const g = document.createElementNS(ns, 'g');
         g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
 
@@ -424,12 +421,19 @@
         sh.setAttribute('fill', 'rgba(0,0,0,0.42)');
         g.appendChild(sh);
 
-        const icon = k.assets.makePixelSvg(color, role, pose);
-        icon.setAttribute('x', '-12');
-        icon.setAttribute('y', '-22');
-        icon.setAttribute('width', '24');
-        icon.setAttribute('height', '24');
-        g.appendChild(icon);
+        const iconSlot = document.createElementNS(ns, 'g');
+        const setSprite = (nextRole, nextPose, nextOpts = opts) => {
+          iconSlot.replaceChildren();
+          const icon = k.assets.makePixelSvg(color, nextRole, nextPose, nextOpts);
+          icon.setAttribute('x', '-12');
+          icon.setAttribute('y', '-22');
+          icon.setAttribute('width', '24');
+          icon.setAttribute('height', '24');
+          iconSlot.appendChild(icon);
+        };
+        setSprite(role, pose, opts);
+        g.appendChild(iconSlot);
+        g._setSprite = setSprite;
 
         const plateW = Math.max(68, badgeText.length * 11.4 + 14);
         const plate = document.createElementNS(ns, 'rect');
@@ -483,18 +487,19 @@
           const coord = POS_COORDS[pos];
           if (!p || !coord) continue;
           const totalDef = calcDefenseRating(p, pos);
+          const role = pos === 'P' ? 'pitcher' : (pos === 'C' ? 'catcher' : 'fielder');
           const node = createFieldPlayerNode(
             coord.x,
             coord.y,
             defColor,
-            pos === 'P' ? 'pitcher' : 'fielder',
+            role,
             `${POS_LABEL[pos]} ${p.name}`,
             `守${totalDef} ${fmtCond(p.condition)}`,
             'idle',
             p.condition === 2
           );
           fieldersLayer.appendChild(node);
-          fielderNodes[pos] = { el: node, x: coord.x, y: coord.y, player: p };
+          fielderNodes[pos] = { el: node, x: coord.x, y: coord.y, player: p, role };
         }
 
         const runnersLayer = $('runnersLayer');
@@ -509,10 +514,10 @@
             bc.x,
             bc.y,
             offColor,
-            'batter',
+            'runner',
             `${i + 1}走 ${runObj.name}`,
             p ? `走${p.stats.speed}` : '',
-            'idle',
+            'run2',
             p?.condition === 2
           );
           runnersLayer.appendChild(node);
@@ -520,24 +525,23 @@
 
         const batterLayer = $('batterLayer');
         batterLayer.replaceChildren();
-        if (overrideState && overrideState.batter) {
-          const b = overrideState.batter;
-          const bNode = createFieldPlayerNode(
-            276, 362, offColor, 'batter',
+        const drawBatter = (b, swingPose) => {
+          const isLeft = b.bats === 'L';
+          const bx = isLeft ? 324 : 276;
+          return createFieldPlayerNode(
+            bx, 362, offColor, 'batter',
             b.name, `走${b.stats.speed} ${fmtCond(b.condition)}`,
-            overrideState.swingPose ? 'swing' : 'idle',
-            b.condition === 2
+            swingPose ? 'swing' : 'idle',
+            b.condition === 2,
+            { flip: isLeft }
           );
-          batterLayer.appendChild(bNode);
+        };
+
+        if (overrideState && overrideState.batter) {
+          batterLayer.appendChild(drawBatter(overrideState.batter, Boolean(overrideState.swingPose)));
         } else if (!r.over) {
           const m = matchup(k);
-          const bNode = createFieldPlayerNode(
-            276, 362, offColor, 'batter',
-            m.batter.name, `走${m.batter.stats.speed} ${fmtCond(m.batter.condition)}`,
-            'idle',
-            m.batter.condition === 2
-          );
-          batterLayer.appendChild(bNode);
+          batterLayer.appendChild(drawBatter(m.batter, false));
         }
         return { fielderNodes, offColor, defColor };
       };
@@ -897,6 +901,7 @@
             ? { x: 300, y: 196 }
             : (hasHit && !isOut ? { x: 300, y: 204 } : null));
 
+        let pitcherThrew = false;
         let swingTriggered = false;
         let catchTriggered = false;
         let hrTriggered = false;
@@ -918,9 +923,9 @@
           if (hasHit || isWalk) $('batterLayer').replaceChildren();
           for (const ra of runnerAnims) {
             const p0 = BASE_PATH[ra.from];
-            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'batter', ra.name, '', 'idle', ra.isHot);
+            const node = createFieldPlayerNode(p0.x, p0.y, offColor, 'runner', ra.name, '', 'run1', ra.isHot);
             runnersLayer.appendChild(node);
-            runnerActors.push({ ...ra, el: node });
+            runnerActors.push({ ...ra, el: node, frame: 'run1' });
           }
         };
 
@@ -931,7 +936,12 @@
             const pt = Math.min(1, elapsed / pitchMs);
             const cur = cubic(pStart, c1, c2, pEnd, pt);
 
+            // 投手の踏み込み＆投球フォーム切替
             if (pitcherNode) {
+              if (!pitcherThrew && pt >= 0.15) {
+                pitcherThrew = true;
+                if (pitcherNode.el._setSprite) pitcherNode.el._setSprite('pitcher', 'throw');
+              }
               const stepY = Math.sin(Math.min(1, pt * 2.2) * Math.PI) * 5;
               pitcherNode.el.setAttribute('transform', `translate(${pitcherNode.x.toFixed(1)}, ${(pitcherNode.y + stepY).toFixed(1)})`);
             }
@@ -958,8 +968,9 @@
                 const bLayer = $('batterLayer');
                 bLayer.replaceChildren();
                 const b = snap.batter;
+                const isLeft = b.bats === 'L';
                 bLayer.appendChild(createFieldPlayerNode(
-                  276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing', b.condition === 2
+                  isLeft ? 324 : 276, 362, offColor, 'batter', b.name, `走${b.stats.speed}`, 'swing', b.condition === 2, { flip: isLeft }
                 ));
                 spawnBurstFx(300, 358, isHomer ? '#fde047' : '#ffffff', isHomer ? 42 : 22, isHomer ? 12 : 7);
               }
@@ -979,11 +990,18 @@
             const postElapsed = elapsed - pitchMs;
             const runT = Math.min(1, postElapsed / Math.max(1, hitMs + throwMs * 0.85));
 
+            // 走者の2コマ交互アニメーション＋足元の砂煙
             const emitDust = (now - lastDustMs) > 130 && runT < 0.95;
             if (emitDust) lastDustMs = now;
             for (const ra of runnerActors) {
               const pos = sampleBasePath(ra.from, ra.to, runT, ra.style);
               ra.el.setAttribute('transform', `translate(${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+              const stepInterval = ra.style === 'fast' ? 95 : (ra.style === 'slow' ? 175 : 130);
+              const nextFrame = Math.floor(postElapsed / stepInterval) % 2 === 0 ? 'run1' : 'run2';
+              if (nextFrame !== ra.frame && ra.el._setSprite) {
+                ra.frame = nextFrame;
+                ra.el._setSprite('runner', nextFrame);
+              }
               if (emitDust) spawnDustFx(pos.x, pos.y, ra.style === 'fast');
             }
 
@@ -1021,6 +1039,9 @@
             } else if (hasHit && throwMs > 0) {
               if (!catchTriggered) {
                 catchTriggered = true;
+                if (chaseNode && chaseNode.role === 'fielder' && chaseNode.el._setSprite) {
+                  chaseNode.el._setSprite('fielder', 'catch');
+                }
                 const isGold = chaseNode && hasTrait(chaseNode.player, 'gold_glove');
                 spawnBurstFx(battedInfo.tx, battedInfo.ty, isGold ? '#facc15' : '#7dd3fc', isGold ? 26 : 16, isGold ? 8 : 5);
               }
