@@ -1,81 +1,259 @@
 (() => {
   'use strict';
 
-  const { isObj } = window.BMK;
+  const ns = 'http://www.w3.org/2000/svg';
+
+  // カラーパレット文字マップ
+  // K:黒輪郭, T:チーム色, D:チーム暗色, W:白ユニ, G:影グレー
+  // S:肌色, H:肌影, B:バット木色, L:革グラブ, M:キャッチャー防具, E:白目/光
+  const SPRITES = {
+    pitcher_idle: [
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTWWK...',
+      '...KKKKKKKKKK...',
+      '....KSSKKSSK....',
+      '....KSSSSSSK....',
+      '.....KSHHSK.....',
+      '...KKWWWWWWKK...',
+      '..KTTWWWWWWTTK..',
+      '..KLLWWWWWWSSK..',
+      '...KKTTTTTTKK...',
+      '....KWWWWWWK....',
+      '....KWWKKWWK....',
+      '....KTTKKTTK....',
+      '...KKTKKKKTKK...',
+      '...KKKKKKKKKK...',
+    ],
+    pitcher_throw: [
+      '......KKKKKK....',
+      '.....KTTTTTTK...',
+      '....KTTTTTTWWK..',
+      '....KKKKKKKKKK..',
+      '.....KSSKKSSK...',
+      '.....KSSSSSSK...',
+      '..KK..KSHHSK....',
+      '.KLLKWWWWWWKK...',
+      '..KKWWWWWWWWTTK.',
+      '....KWWWWWWKSSK.',
+      '....KTTTTTTK.KK.',
+      '...KWWWWWWWWK...',
+      '..KWWKK..KKWWK..',
+      '..KTTK....KTTK..',
+      '.KKTKK....KKTKK.',
+      '.KKKK......KKKK.',
+    ],
+    batter_idle: [
+      '....KKKKKK...KK.',
+      '...KTTTTTTK.KBBK',
+      '..KTTTTTTWWKKBK.',
+      '..KKKKKKKKKKBK..',
+      '...KSSKKSSKBK...',
+      '...KSSSSSSKBK...',
+      '....KSHHSKBK....',
+      '..KKWWWWWWKK....',
+      '.KTTWWWWWWTTK...',
+      '.KSSWWWWWWSSK...',
+      '..KKTTTTTTKK....',
+      '...KWWWWWWK.....',
+      '...KWWKKWWK.....',
+      '...KTTKKTTK.....',
+      '..KKTKKKKTKK....',
+      '..KKKKKKKKKK....',
+    ],
+    batter_swing: [
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTWWK...',
+      '...KKKKKKKKKK...',
+      '....KSSKKSSK....',
+      '....KSSSSSSK....',
+      '.....KSHHSK.....',
+      'KKKKKWWWWWWKK...',
+      'KBBBBWWWWWWTTK..',
+      'KKKKKWWWWWWSSK..',
+      '....KTTTTTTKK...',
+      '...KWWWWWWWWK...',
+      '..KWWKK..KKWWK..',
+      '..KTTK....KTTK..',
+      '.KKTKK....KKTKK.',
+      '.KKKK......KKKK.',
+    ],
+    fielder_idle: [
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTWWK...',
+      '...KKKKKKKKKK...',
+      '....KSSKKSSK....',
+      '....KSSSSSSK....',
+      '.....KSHHSK.....',
+      '...KKWWWWWWKK...',
+      '..KTTWWWWWWTTK..',
+      '.KLLKWWWWWWKSSK.',
+      '.KLLKTTTTTTKKK..',
+      '..KKKWWWWWWK....',
+      '...KWWKKKKWWK...',
+      '...KTTK..KTTK...',
+      '..KKTKK..KKTKK..',
+      '..KKKK....KKKK..',
+    ],
+    fielder_catch: [
+      '.KK..KKKKKK.....',
+      'KLLKKTTTTTTK....',
+      'KLLKTTTTTTWWK...',
+      '.KKKKKKKKKKKK...',
+      '..KTTKSSKKSSK...',
+      '...KKKSSSSSSK...',
+      '.....KSHHSK.....',
+      '....KWWWWWWKK...',
+      '....KWWWWWWTTK..',
+      '....KWWWWWWSSK..',
+      '....KTTTTTTKK...',
+      '...KWWWWWWWWK...',
+      '..KWWKK..KKWWK..',
+      '..KTTK....KTTK..',
+      '.KKTKK....KKTKK.',
+      '.KKKK......KKKK.',
+    ],
+    catcher_idle: [
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTTTK...',
+      '...KKKKKKKKKK...',
+      '...KMKSSKKMK....',
+      '...KMKKKKKMK....',
+      '....KMMMMMK.....',
+      '..KKTMMMMMTKK...',
+      '.KTTMTTTTTTMTTK.',
+      '.KLLKMMMMMMKSSK.',
+      '.KLLKTTTTTTKKK..',
+      '..KKKWWWWWWK....',
+      '...KMMKKKKMMK...',
+      '...KMMK..KMMK...',
+      '..KKMKK..KKMKK..',
+      '..KKKK....KKKK..',
+    ],
+    runner_run1: [
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTWWK...',
+      '...KKKKKKKKKK...',
+      '....KSSKKSSK....',
+      '....KSSSSSSK....',
+      '.....KSHHSK.....',
+      '..KKKWWWWWWKK...',
+      '.KTTWWWWWWWWTTK.',
+      '.KSSKWWWWWWKSSK.',
+      '..KKKTTTTTTKKK..',
+      '...KWWWWWWWWK...',
+      '..KWWKK..KKWWK..',
+      '.KTTKK....KKTTK.',
+      '.KKKK......KKKK.',
+      '................',
+    ],
+    runner_run2: [
+      '................',
+      '.....KKKKKK.....',
+      '....KTTTTTTK....',
+      '...KTTTTTTWWK...',
+      '...KKKKKKKKKK...',
+      '....KSSKKSSK....',
+      '....KSSSSSSK....',
+      '.....KSHHSK.....',
+      '...KKWWWWWWKK...',
+      '..KTTWWWWWWTTK..',
+      '..KSSWWWWWWSSK..',
+      '...KKTTTTTTKK...',
+      '....KWWWWWWK....',
+      '....KWWKKWWK....',
+      '....KTTKKTTK....',
+      '...KKKKKKKKKK...',
+    ],
+  };
+
+  const buildSvgFromGrid = (grid, teamColor, flip = false) => {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+
+    const palette = {
+      K: '#0f172a',
+      T: teamColor || '#2563eb',
+      W: '#f8fafc',
+      S: '#fcd3a1',
+      H: '#e5a973',
+      B: '#d97706',
+      L: '#92400e',
+      M: '#475569',
+    };
+
+    const g = document.createElementNS(ns, 'g');
+    if (flip) g.setAttribute('transform', 'translate(16, 0) scale(-1, 1)');
+
+    for (let y = 0; y < grid.length; y++) {
+      const row = grid[y];
+      let x = 0;
+      while (x < row.length) {
+        const ch = row[x];
+        if (ch === '.' || !palette[ch]) {
+          x++;
+          continue;
+        }
+        let w = 1;
+        while (x + w < row.length && row[x + w] === ch) w++;
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(x));
+        rect.setAttribute('y', String(y));
+        rect.setAttribute('width', String(w));
+        rect.setAttribute('height', '1');
+        rect.setAttribute('fill', palette[ch]);
+        g.appendChild(rect);
+        x += w;
+      }
+    }
+
+    svg.appendChild(g);
+    return svg;
+  };
 
   const assets = {
     name: 'assets',
     init(k) {
-      const sprites = new Map();
-      const images = new Map();
-      const ns = 'http://www.w3.org/2000/svg';
+      const images = Object.create(null);
 
-      const makePixelSvg = (color, role = 'batter', pose = 'idle') => {
-        const svg = document.createElementNS(ns, 'svg');
-        svg.setAttribute('viewBox', '0 0 16 16');
-        svg.setAttribute('class', 'pixel-art');
-        const rect = (x, y, w, h, fill) => {
-          const el = document.createElementNS(ns, 'rect');
-          el.setAttribute('x', x); el.setAttribute('y', y);
-          el.setAttribute('width', w); el.setAttribute('height', h);
-          el.setAttribute('fill', fill);
-          svg.appendChild(el);
-        };
-        rect(4, 1, 8, 3, color);
-        rect(3, 3, 10, 1, color);
-        rect(4, 4, 8, 5, '#f6c89f');
-        rect(6, 5, 1, 2, '#111827');
-        rect(9, 5, 1, 2, '#111827');
-        rect(4, 9, 8, 4, '#ffffff');
-        rect(3, 9, 2, 3, color);
-        rect(11, 9, 2, 3, color);
-        rect(5, 13, 2, 2, color);
-        rect(9, 13, 2, 2, color);
-        if (role === 'pitcher' || role === 'fielder') {
-          rect(2, 9, 2, 3, '#92400e');
-        } else if (role === 'batter') {
-          if (pose === 'swing') rect(11, 7, 4, 1, '#d97706');
-          else rect(12, 3, 1, 7, '#d97706');
+      const makePixelSvg = (color, role = 'fielder', pose = 'idle', opts = {}) => {
+        let key = `${role}_${pose}`;
+        if (!SPRITES[key]) {
+          if (role === 'catcher') key = 'catcher_idle';
+          else if (role === 'runner') key = pose === 'run2' ? 'runner_run2' : 'runner_run1';
+          else key = SPRITES[`${role}_idle`] ? `${role}_idle` : 'fielder_idle';
         }
-        return svg;
+        return buildSvgFromGrid(SPRITES[key], color, Boolean(opts.flip));
+      };
+
+      const renderActor = (container, player, teamColor) => {
+        if (!container) return;
+        container.replaceChildren();
+        const role = player?.role === 'pitcher'
+          ? 'pitcher'
+          : (player?.pos === 'C' ? 'catcher' : 'batter');
+        const flip = role === 'batter' && player?.bats === 'L';
+        const svg = makePixelSvg(teamColor, role, 'idle', { flip });
+        svg.setAttribute('width', '100%');
+        svg.setAttribute('height', '100%');
+        container.appendChild(svg);
       };
 
       k.assets = {
-        registerSprite(id, spec) { sprites.set(id, spec); },
-        registerImage(id, spec) { images.set(id, spec); },
-        getImage(id) { return images.get(id) || null; },
+        registerImage(key, spec) {
+          images[key] = spec;
+          k.emit('ASSETS_LOADED', { key });
+        },
+        getImage(key) {
+          return images[key] || null;
+        },
         makePixelSvg,
-        async loadManifest(url = 'assets/assets.json') {
-          try {
-            const res = await fetch(url);
-            if (!res.ok) return false;
-            const data = await res.json();
-            if (isObj(data.sprites)) {
-              for (const [id, spec] of Object.entries(data.sprites)) sprites.set(id, spec);
-            }
-            if (isObj(data.images)) {
-              for (const [id, spec] of Object.entries(data.images)) images.set(id, spec);
-            }
-            k.emit('ASSETS_LOADED');
-            return true;
-          } catch {
-            return false;
-          }
-        },
-        renderActor(slotEl, player, teamColor) {
-          slotEl.replaceChildren();
-          const spec = player && sprites.get(player.visual.spriteId);
-          if (spec && typeof spec.src === 'string') {
-            const img = document.createElement('img');
-            img.src = spec.src;
-            img.alt = player.name;
-            img.className = 'pixel-art';
-            img.onerror = () => slotEl.replaceChildren(makePixelSvg(teamColor, player.role));
-            slotEl.appendChild(img);
-          } else {
-            slotEl.appendChild(makePixelSvg(teamColor, player ? player.role : 'batter'));
-          }
-        },
+        renderActor,
       };
     },
   };
