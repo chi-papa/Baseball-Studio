@@ -38,6 +38,13 @@
 <!-- 主役：大型フィールドビュー -->
 <div class="stadium-stage" id="stadiumStage">
   <div class="mini-score-hud" id="miniScoreHud"></div>
+
+  <!-- フィールド右上：セリフ吹き出し -->
+  <div class="field-speech" id="fieldSpeech">
+    <span class="speech-speaker" id="speechSpeaker">実況</span>
+    <span class="speech-text" id="speechText">プレイボール！</span>
+  </div>
+
   <div class="play-banner" id="playBanner">プレイボール！</div>
   <div class="pitch-hud" id="pitchHud">
     <span class="pitch-type" id="pitchTypeLbl">---</span>
@@ -139,13 +146,7 @@
   </svg>
 </div>
 
-<!-- 実況バー -->
-<div class="speech-box">
-  <span class="speech-speaker" id="speechSpeaker">実況</span>
-  <span class="speech-text" id="speechText">プレイボール！</span>
-</div>
-
-<!-- 試合操作バー（試合中に使うボタンだけスッキリ配置） -->
+<!-- 試合操作バー -->
 <div class="card ctrl-bar">
   <div class="row">
     <button id="bPitch">1球</button>
@@ -154,14 +155,15 @@
     <button class="main" id="bAuto">自動再生</button>
     <label class="speed-lbl">速度
       <select id="autoSpeed">
-        <option value="850" selected>標準(1x)</option>
-        <option value="420">高速(2x)</option>
+        <option value="2400">ゆっくり</option>
+        <option value="1600" selected>標準(1x)</option>
+        <option value="950">高速(2x)</option>
       </select>
     </label>
   </div>
 </div>
 
-<!-- 新設：ライブ打順＆ブルペン（試合中の選手名がひと目で分かる） -->
+<!-- ライブ打順＆ブルペン -->
 <div class="live-roster-grid">
   <section class="card live-box">
     <div class="live-head">
@@ -180,7 +182,7 @@
   </section>
 </div>
 
-<!-- 試合中は折りたたみ：対戦チーム変更・新規試合 -->
+<!-- 対戦チーム変更・新規試合 -->
 <div class="card">
   <details>
     <summary>対戦チーム変更・新規試合・seed設定</summary>
@@ -198,7 +200,7 @@
   </details>
 </div>
 
-<!-- 試合中は折りたたみ：詳細成績・全30名名鑑・ドラフト候補 -->
+<!-- 詳細成績・全30名名鑑・ドラフト候補 -->
 <div class="card">
   <details>
     <summary>詳細成績・全30名名鑑・ドラフト候補(170名)</summary>
