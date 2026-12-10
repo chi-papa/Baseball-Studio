@@ -29,7 +29,6 @@
       log, save, assets, dialogue, growth, ui, tests,
     } = bmk;
 
-    // 全350名をシャッフル＆6球団(180名)＋ドラフト(170名)に構築
     initLeagueData();
 
     function build(seed, withUi, withLog = true, options = {}) {
@@ -97,7 +96,7 @@
         if (timer) return stop();
         if (k.get('rules').over) return;
         $('bAuto').textContent = '停止';
-        const interval = parseInt($('autoSpeed').value, 10) || 750;
+        const interval = parseInt($('autoSpeed').value, 10) || 1600;
         timer = setInterval(() => {
           if (k.get('rules').over) stop();
           else k.sim.pitch();
